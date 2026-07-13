@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a86ff"/>
+      <stop offset="1" stop-color="#2560d8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)"/>
+
+  <!-- Сложенная карта: три панели -->
+  <g transform="translate(34,58)">
+    <path d="M0 30 L62 8 L124 30 L186 8 L186 152 L124 174 L62 152 L0 174 Z"
+          fill="#ffffff"/>
+    <!-- сгибы -->
+    <path d="M62 8 L62 152 M124 30 L124 174"
+          stroke="#c9d9f5" stroke-width="3" fill="none"/>
+    <!-- дороги: видны на всех панелях -->
+    <path d="M14 132 Q40 100 62 88 Q92 72 124 92 Q152 108 176 84"
+          stroke="#3171ef" stroke-width="7" fill="none" opacity="0.55"
+          stroke-linecap="round"/>
+    <path d="M22 62 Q52 52 62 34 M124 52 Q150 40 178 46"
+          stroke="#3171ef" stroke-width="5" fill="none" opacity="0.3"
+          stroke-linecap="round"/>
+    <!-- зелёная зона -->
+    <path d="M12 96 Q28 78 46 96 Q40 122 16 118 Z"
+          fill="#5ec27a" opacity="0.35"/>
+    <!-- вода -->
+    <path d="M138 118 Q158 128 176 116 L176 150 L138 160 Z"
+          fill="#6bb6e8" opacity="0.4"/>
+  </g>
+
+  <!-- Метка: компактная, не перекрывает карту -->
+  <g transform="translate(128,108)">
+    <path d="M0 -26 C-15 -26 -26 -15 -26 0 C-26 17 0 42 0 42 C0 42 26 17 26 0 C26 -15 15 -26 0 -26 Z"
+          fill="#e63946" stroke="#ffffff" stroke-width="5"/>
+    <circle cx="0" cy="-1" r="9" fill="#ffffff"/>
+  </g>
+</svg>

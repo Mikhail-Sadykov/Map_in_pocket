@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; }
+        #map { width: 100%; height: 100%; background: #e8ecf0; }
+        #err {
+            position: absolute; top: 10px; left: 10px; right: 10px;
+            background: #fff3f3; border: 1px solid #ffc9c9; color: #b00;
+            padding: 10px; border-radius: 8px; font-family: sans-serif;
+            font-size: 13px; z-index: 9999; display: none;
+        }
+    </style>
+</head>
+<body>
+<div id="err"></div>
+<div id="map"></div>
+<script>
+    function showErr(msg) {
+        var e = document.getElementById('err');
+        e.style.display = 'block';
+        e.textContent = msg;
+    }
+
+    // Проверяем, что Leaflet загрузился.
+    if (typeof L === 'undefined') {
+        showErr('Не удалось загрузить Leaflet с CDN. Проверьте интернет-соединение.');
+    }
+    var map, currentLayer = null, marker = null, rect = null, gridLayers = [];
+    // Слои НЕ хардкодятся здесь: Python передаёт их через setStyles() из
+    // config.PROVIDERS (там же резолвятся API-ключи). Так список стилей
+    // существует в одном месте, а не в двух.
+    var layers = {};
+    var pendingStyle = null;   // setStyle() до прихода setStyles()
+
+    try {
+        // ── Инициализация карты ──
+        map = L.map('map', { zoomControl: true }).setView([56.8389, 60.6057], 12);
+        // Базовый слой до прихода конфига — чтобы карта не была пустой.
+        currentLayer = L.tileLayer(
+            'https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png',
+            { maxZoom: 19, subdomains: 'abc', attribution: '© OSM France HOT' });
+        currentLayer.addTo(map);
+    } catch (e) {
+        showErr('Ошибка инициализации карты: ' + e.message);
+    }
+
+    // Вызывается из Python: принимает словарь стилей и строит слои Leaflet.
+    // cfg: { ключ: {url, tileSize, zoomOffset, subdomains, maxZoom, attribution} }
+    function setStyles(cfg) {
+        layers = {};
+        Object.keys(cfg).forEach(function (key) {
+            var c = cfg[key];
+            var opts = {
+                maxZoom: c.maxZoom || 19,
+                attribution: c.attribution || '© OpenStreetMap',
+                tileSize: c.tileSize || 256,
+                zoomOffset: c.zoomOffset || 0,
+            };
+            if (c.subdomains) opts.subdomains = c.subdomains;
+            layers[key] = L.tileLayer(c.url, opts);
+        });
+        // Если Python успел запросить стиль до прихода конфига — применяем.
+        if (pendingStyle && layers[pendingStyle]) {
+            var want = pendingStyle;
+            pendingStyle = null;
+            setStyle(want);
+        }
+    }
+
+    // ── Мост в Python (QWebChannel) ──
+    let bridge = null;
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+        bridge = channel.objects.bridge;
+        // Сообщаем Python, что карта готова.
+        if (bridge && bridge.on_map_ready) bridge.on_map_ready();
+    });
+
+    // Клик по карте → шлём координаты в Python.
+    map.on('click', function (e) {
+        if (bridge && bridge.on_map_click) {
+            bridge.on_map_click(e.latlng.lat, e.latlng.lng);
+        }
+    });
+
+    // Смена зума → в Python.
+    map.on('zoomend', function () {
+        if (bridge && bridge.on_zoom_changed) {
+            bridge.on_zoom_changed(map.getZoom());
+        }
+    });
+
+    // ── Функции, вызываемые из Python ──
+    function setView(lat, lon, zoom) {
+        if (zoom) map.setView([lat, lon], zoom);
+        else map.panTo([lat, lon]);
+    }
+
+    // SVG-иконка метки. По умолчанию — запасная булавка;
+    // Python подставляет содержимое ui/icons/marker.svg через setMarkerIcon().
+    var PIN_SVG =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" ' +
+        'viewBox="0 0 24 24" fill="none" stroke="#2f6fef" stroke-width="2" ' +
+        'stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M12 17v5"/>' +
+        '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>' +
+        '</svg>';
+
+    function buildPinIcon() {
+        return L.divIcon({
+            className: 'pin-marker',
+            html: PIN_SVG,
+            iconSize: [40, 40],
+            iconAnchor: [20, 38],   // остриё булавки указывает на точку
+        });
+    }
+
+    var pinIcon = buildPinIcon();
+
+    // Вызывается из Python: подменяет SVG метки на содержимое файла.
+    function setMarkerIcon(svg) {
+        if (svg) PIN_SVG = svg;
+        pinIcon = buildPinIcon();
+        if (marker) marker.setIcon(pinIcon);
+    }
+
+    // Вызывается из Python: ставит растровую иконку (PNG/JPG) из data-URL.
+    // Размер определяется автоматически, остриё — низ-центр.
+    function setMarkerImage(dataUrl) {
+        var probe = new Image();
+        probe.onload = function () {
+            var w = probe.naturalWidth || 32;
+            var h = probe.naturalHeight || 32;
+            // Всегда приводим к целевой высоте, сохраняя пропорции.
+            // Защищает от слишком больших ИЛИ слишком маленьких PNG.
+            var TARGET_H = 40;
+            var scale = TARGET_H / h;
+            var dw = Math.max(1, Math.round(w * scale));
+            var dh = Math.max(1, Math.round(h * scale));
+            pinIcon = L.icon({
+                iconUrl: dataUrl,
+                iconSize: [dw, dh],
+                iconAnchor: [Math.round(dw / 2), dh],  // низ-центр = остриё
+            });
+            if (marker) marker.setIcon(pinIcon);
+        };
+        probe.src = dataUrl;
+    }
+
+    function setMarker(lat, lon) {
+        if (marker) {
+            marker.setLatLng([lat, lon]);
+        } else {
+            marker = L.marker([lat, lon], { icon: pinIcon }).addTo(map);
+        }
+    }
+
+    function clearMarker() {
+        if (marker) { map.removeLayer(marker); marker = null; }
+    }
+
+    function setStyle(key) {
+        // Конфиг ещё не пришёл из Python — запоминаем и применим в setStyles().
+        if (!layers[key]) {
+            pendingStyle = key;
+            return;
+        }
+        if (currentLayer) map.removeLayer(currentLayer);
+        currentLayer = layers[key];
+        currentLayer.addTo(map);
+    }
+
+    // Прямоугольник области (bbox: n, s, w, e), цвет hex.
+    function setRect(n, s, w, e, color) {
+        if (rect) map.removeLayer(rect);
+        rect = L.rectangle([[s, w], [n, e]],
+            { color: color || '#2f6fed', weight: 2, fill: false }).addTo(map);
+    }
+
+    function clearRect() {
+        if (rect) { map.removeLayer(rect); rect = null; }
+    }
+
+    // Сетка: cells = [[n,s,w,e,label], ...], цвет hex.
+    function setGrid(cells, color) {
+        clearGrid();
+        cells.forEach(function (c) {
+            const poly = L.rectangle([[c[1], c[2]], [c[0], c[3]]],
+                { color: color || '#2f6fed', weight: 2, fill: false }).addTo(map);
+            gridLayers.push(poly);
+            if (c[4]) {
+                const cLat = (c[0] + c[1]) / 2, cLon = (c[2] + c[3]) / 2;
+                const lbl = L.marker([cLat, cLon], {
+                    icon: L.divIcon({
+                        className: 'grid-label',
+                        html: '<div style="color:' + (color || '#2f6fed') +
+                              ';font-weight:bold;font-size:13px;' +
+                              'text-align:center;line-height:20px;' +
+                              'width:40px;height:20px;">' + c[4] + '</div>',
+                        iconSize: [40, 20], iconAnchor: [20, 10]
+                    })
+                }).addTo(map);
+                gridLayers.push(lbl);
+            }
+        });
+    }
+
+    function clearGrid() {
+        gridLayers.forEach(function (l) { map.removeLayer(l); });
+        gridLayers = [];
+    }
+
+    function fitBounds(n, s, w, e) {
+        map.fitBounds([[s, w], [n, e]]);
+    }
+</script>
+</body>
+</html>

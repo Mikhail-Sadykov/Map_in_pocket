@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+
+# Результаты и кэш приложения
+cache/
+results/
+installer/
+
+# IDE
+.idea/
+.vscode/
+
+# Настройки Qt
+*.ini
+
+# ПРИВАТНЫЕ КЛЮЧИ — не коммитить!
+core/secrets.py
