@@ -1,63 +1,81 @@
 @echo off
-chcp 65001 >nul
 setlocal
+
+set "APP_VERSION=1.0.0"
+set "SETUP_NAME=installer\MIP-%APP_VERSION%-setup.exe"
+
 echo ============================================
-echo   Сборка MIP (Map in Pocket)
+echo   Building MIP (Map in Pocket) %APP_VERSION%
 echo ============================================
 echo.
-REM --- 1. Проверка окружения ---
+
+REM --- 1. Environment check ---
+echo [1/4] Checking environment...
 where python >nul 2>&1
 if errorlevel 1 (
-    echo [ОШИБКА] Python не найден в PATH.
+    echo [ERROR] Python not found in PATH.
     pause & exit /b 1
 )
 python -c "import PyInstaller" 2>nul
 if errorlevel 1 (
-    echo [!] PyInstaller не установлен. Ставлю...
-    pip install pyinstaller
+    echo     [!] PyInstaller not installed. Installing...
+    python -m pip install pyinstaller
     if errorlevel 1 (
-        echo [ОШИБКА] Не удалось установить PyInstaller.
+        echo [ERROR] Failed to install PyInstaller.
         pause & exit /b 1
     )
 )
-REM --- 2. Чистка прошлой сборки ---
-echo [1/3] Чищу прошлую сборку...
+echo     OK
+
+REM --- 2. Clean previous build ---
+echo [2/4] Cleaning previous build...
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
-REM --- 3. Сборка .exe ---
-echo [2/3] Собираю MIP.exe (это займёт пару минут)...
-pyinstaller mip.spec --noconfirm
+if exist "%SETUP_NAME%" del /q "%SETUP_NAME%"
+echo     OK
+
+REM --- 3. Build .exe ---
+echo [3/4] Building MIP.exe (this takes a couple of minutes)...
+python -m PyInstaller mip.spec --noconfirm
 if errorlevel 1 (
     echo.
-    echo [ОШИБКА] Сборка .exe провалилась.
+    echo [ERROR] .exe build failed.
     pause & exit /b 1
 )
 if not exist "dist\MIP.exe" (
-    echo [ОШИБКА] dist\MIP.exe не создан.
+    echo [ERROR] dist\MIP.exe was not created.
     pause & exit /b 1
 )
 echo     OK: dist\MIP.exe
-REM --- 4. Сборка установщика ---
-echo [3/3] Собираю установщик...
-set "ISCC=%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe"
+
+REM --- 4. Build installer ---
+echo [4/4] Building installer...
+set "ISCC=%LocalAppData%\Programs\Inno Setup 7\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%ProgramFiles(x86)%\Inno Setup 7\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 7\ISCC.exe"
 if not exist "%ISCC%" (
     echo.
-    echo [!] Inno Setup не найден — установщик не собран.
-    echo     Скачай: https://jrsoftware.org/isdl.php
-    echo     Готовый .exe лежит в dist\MIP.exe — им можно пользоваться.
+    echo [!] Inno Setup not found - installer not built.
+    echo     Download: https://jrsoftware.org/isdl.php
+    echo     The standalone .exe is ready at dist\MIP.exe
     pause & exit /b 0
 )
-"%ISCC%" installer.iss
+"%ISCC%" /DAppVersion=%APP_VERSION% installer.iss
 if errorlevel 1 (
-    echo [ОШИБКА] Сборка установщика провалилась.
+    echo [ERROR] Installer build failed.
     pause & exit /b 1
 )
+if not exist "%SETUP_NAME%" (
+    echo [ERROR] %SETUP_NAME% was not created.
+    pause & exit /b 1
+)
+echo     OK: %SETUP_NAME%
+
 echo.
 echo ============================================
-echo   ГОТОВО
+echo   DONE
 echo ============================================
-echo   Программа:    dist\MIP.exe
-echo   Установщик:   installer\MIP-1.0.0-setup.exe
+echo   Application:  dist\MIP.exe
+echo   Installer:    %SETUP_NAME%
 echo.
 pause

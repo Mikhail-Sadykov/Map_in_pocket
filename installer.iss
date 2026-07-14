@@ -1,12 +1,16 @@
-﻿; Установщик MIP (Map in Pocket)
+; Установщик MIP (Map in Pocket)
 ; Собирать после PyInstaller: сначала dist\MIP.exe, потом этот скрипт.
 ;
-; Требуется Inno Setup 6: https://jrsoftware.org/isdl.php
+; Требуется Inno Setup 7: https://jrsoftware.org/isdl.php
 ; Запуск: правый клик по файлу → Compile (или ISCC.exe installer.iss)
+;
+; Версию можно передать снаружи:  ISCC.exe /DAppVersion=1.0.1 installer.iss
 
 #define AppName        "MIP"
 #define AppFullName    "MIP - Map in Pocket"
-#define AppVersion     "1.0.0"
+#ifndef AppVersion
+  #define AppVersion   "1.0.0"
+#endif
 #define AppPublisher   "Mikhail"
 #define AppExeName     "MIP.exe"
 
@@ -32,10 +36,20 @@ PrivilegesRequired=admin
 ; 64-битная сборка.
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
+; Qt WebEngine не работает на Windows 7/8.
+MinVersion=10.0
+; Корректно закрыть работающую программу при обновлении/удалении.
+CloseApplications=yes
+RestartApplications=no
+; Свойства файла setup.exe.
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoProductName={#AppFullName}
+VersionInfoDescription={#AppFullName} Setup
 
 [Languages]
 ; Языки МАСТЕРА УСТАНОВКИ (не самой программы — её локализация отдельно).
-; Все .isl идут в комплекте Inno Setup 6. Казахского там нет.
+; Все .isl идут в комплекте Inno Setup. Казахского там нет.
 Name: "russian";    MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english";    MessagesFile: "compiler:Default.isl"
 Name: "ukrainian";  MessagesFile: "compiler:Languages\Ukrainian.isl"
@@ -53,10 +67,11 @@ Source: "dist\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; Source: "dist\MIP\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\{#AppFullName}"; Filename: "{app}\{#AppExeName}"
+Name: "{group}\{#AppFullName}"; Filename: "{app}\{#AppExeName}"; \
+    IconFilename: "{app}\{#AppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#AppFullName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; \
-    Tasks: desktopicon
+    IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
 ; Предложить запустить после установки.
@@ -64,7 +79,21 @@ Filename: "{app}\{#AppExeName}"; \
     Description: "{cm:LaunchProgram,{#AppFullName}}"; \
     Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; Кэш тайлов при удалении чистим, результаты пользователя — НЕТ
-; (они лежат в «Документы\MIP» и принадлежат пользователю).
-Type: filesandordirs; Name: "{localappdata}\{#AppName}"
+[Code]
+// Кэш тайлов может весить гигабайты — спрашиваем, а не сносим молча.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  CachePath: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    CachePath := ExpandConstant('{localappdata}\{#AppName}');
+    if DirExists(CachePath) then
+    begin
+      if MsgBox('Удалить кэш скачанных тайлов?' + #13#10 +
+                'Ваши сохранённые карты в «Документы\MIP» затронуты не будут.',
+                mbConfirmation, MB_YESNO) = IDYES then
+        DelTree(CachePath, True, True, True);
+    end;
+  end;
+end;
