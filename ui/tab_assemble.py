@@ -6,10 +6,24 @@ import io
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit,
     QPushButton, QComboBox, QCheckBox, QFrame, QFileDialog, QScrollArea,
-    QMessageBox, QProgressBar,
+    QMessageBox, QProgressBar, QSizePolicy,
 )
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QPixmap, QImage
+from PySide6.QtGui import QPixmap, QImage, QIntValidator
+
+# Пределы размеров (сторона квадрата, км) — те же, что на вкладке 3.
+# Значения ДОЛЖНЫ совпадать: склейка восстанавливает ту же сетку, по которой
+# качались фрагменты, и расхождение пределов означало бы, что вкладка 3 могла
+# скачать сетку, которую вкладка 5 не сможет описать.
+AREA_MIN_KM = 1
+AREA_MAX_KM = 999
+FRAG_MIN_KM = 1
+FRAG_MAX_KM = 99
+
+# Префикс имён фрагментов. Жёстко зашит: вкладка 3 сохраняет их именно так
+# (map_A1.png, map_B1.png…). Раньше здесь было редактируемое поле, но менять
+# его было нельзя — любое другое значение просто ломало поиск файлов.
+FRAGMENT_PREFIX = "map_"
 
 from core import config
 from ui.stitch_worker import StitchWorker
@@ -39,6 +53,9 @@ class AssembleTab(QWidget):
         self._zoom_timer.setSingleShot(True)
         self._zoom_timer.timeout.connect(self._apply_pending_zoom)
         self._worker = None
+        # Путь последнего сохранённого файла — по нему работает кнопка
+        # «Показать результат». До сохранения файла на диске нет.
+        self._saved_path = None
         self._palette_keys = list(config.OVERLAY_PALETTE.keys())
 
         root = QHBoxLayout(self)
@@ -66,21 +83,19 @@ class AssembleTab(QWidget):
         # Периметр области / фрагмента (для восстановления сетки).
         cg.addWidget(QLabel("Размер области (ШxВ км):"), 2, 0)
         self.area_perim = QLineEdit("16")
+        # Только целые 1–999: буквы и 4-я цифра не вводятся.
+        self.area_perim.setValidator(QIntValidator(AREA_MIN_KM, AREA_MAX_KM, self))
         self.area_perim.setFixedWidth(60)
         self.area_perim.setAlignment(Qt.AlignCenter)
         cg.addWidget(self.area_perim, 2, 1)
 
         cg.addWidget(QLabel("Размер фрагмента (ШxВ км):"), 3, 0)
         self.frag_perim = QLineEdit("8")
+        # Только целые 1–99: буквы и 3-я цифра не вводятся.
+        self.frag_perim.setValidator(QIntValidator(FRAG_MIN_KM, FRAG_MAX_KM, self))
         self.frag_perim.setFixedWidth(60)
         self.frag_perim.setAlignment(Qt.AlignCenter)
         cg.addWidget(self.frag_perim, 3, 1)
-
-        # Префикс.
-        cg.addWidget(QLabel("Префикс файлов:"), 4, 0)
-        self.prefix_edit = QLineEdit("map_")
-        self.prefix_edit.setFixedWidth(120)
-        cg.addWidget(self.prefix_edit, 4, 1)
 
         # Папка фрагментов.
         cg.addWidget(QLabel("Папка фрагментов:"), 5, 0)
@@ -92,20 +107,29 @@ class AssembleTab(QWidget):
         browse.clicked.connect(self._choose_dir)
         cg.addWidget(browse, 5, 2)
 
-        # Сетка: верхний чекбокс — что попадёт в ФАЙЛ,
-        # нижний — что видно в ПРЕВЬЮ (на файл не влияет).
-        self.grid_cb = QCheckBox("Нанести сетку с подписями")
-        self.grid_cb.setChecked(True)
-        cg.addWidget(self.grid_cb, 6, 0, 1, 3)
-        self.preview_grid_cb = QCheckBox("Сетка в превью")
-        self.preview_grid_cb.stateChanged.connect(self._refresh_preview)
-        cg.addWidget(self.preview_grid_cb, 7, 0, 1, 3)
-
-        cg.addWidget(QLabel("Цвет сетки:"), 8, 0)
+        # Цвет сетки — выше галочек: сначала выбираешь чем рисовать,
+        # потом где показывать.
+        cg.addWidget(QLabel("Цвет сетки:"), 6, 0)
         self.color_combo = CenteredComboBox()
         for name in config.OVERLAY_PALETTE:
             self.color_combo.addItem(name)
-        cg.addWidget(self.color_combo, 8, 1)
+        # Цвет попадает в файл — при смене пересохраняем.
+        self.color_combo.currentIndexChanged.connect(self._on_grid_toggled)
+        cg.addWidget(self.color_combo, 6, 1)
+
+        # Две галочки про сетку — источник путаницы, поэтому названия явно
+        # указывают, на ЧТО каждая влияет, а подсказка ниже поясняет разницу.
+        self.grid_cb = QCheckBox(
+            "Нанести сетку с подписями — сохраняется в overview.png")
+        self.grid_cb.setChecked(True)
+        # Галочку можно переключить ПОСЛЕ склейки — тогда сохранённый файл
+        # разойдётся с настройкой. Пересохраняем.
+        self.grid_cb.stateChanged.connect(self._on_grid_toggled)
+        cg.addWidget(self.grid_cb, 7, 0, 1, 3)
+
+        self.preview_grid_cb = QCheckBox("Показать сетку в превью (справа)")
+        self.preview_grid_cb.stateChanged.connect(self._refresh_preview)
+        cg.addWidget(self.preview_grid_cb, 8, 0, 1, 3)
 
         left.addWidget(card)
 
@@ -122,10 +146,6 @@ class AssembleTab(QWidget):
         self.stitch_btn.setObjectName("Accent")
         self.stitch_btn.clicked.connect(self._start_stitch)
         btn_row.addWidget(self.stitch_btn)
-        self.save_btn = QPushButton("Сохранить…")
-        self.save_btn.setEnabled(False)
-        self.save_btn.clicked.connect(self._save_result)
-        btn_row.addWidget(self.save_btn)
         btn_row.addStretch(1)
         self.show_btn = QPushButton("Показать результат")
         self.show_btn.setEnabled(False)
@@ -276,7 +296,7 @@ class AssembleTab(QWidget):
         lon = st.value("grid/last_lon", type=float) or self._lon
         self._worker = StitchWorker(
             lat, lon, area_r, frag_r, zoom,
-            folder, self.prefix_edit.text(),
+            folder, FRAGMENT_PREFIX,
             self.grid_cb.isChecked(), self._current_color())
         self._worker.progress.connect(self._on_stitch_progress)
         self._worker.done.connect(self._on_stitched)
@@ -299,11 +319,17 @@ class AssembleTab(QWidget):
         self._centers = centers
         self._cols = cols
         self._rows = rows
-        self.save_btn.setEnabled(True)
         self.show_btn.setEnabled(True)
         w, h = pil_img.size
         self.progress.setValue(self.progress.maximum())
-        self.progress_label.setText(f"Готово: {w}×{h} px")
+
+        # Сохраняем сразу: отдельной кнопки «Сохранить» больше нет.
+        self._autosave()
+        if self._saved_path:
+            self.progress_label.setText(
+                f"Готово: {w}×{h} px  ·  сохранено в overview.png")
+        else:
+            self.progress_label.setText(f"Готово: {w}×{h} px")
         self.info_label.setText("")
         self._build_pixmap_cache()          # конвертация PIL→Qt один раз
         self._zoom_fit()                    # вписать по ширине
@@ -426,9 +452,19 @@ class AssembleTab(QWidget):
         self._refresh_preview()
 
     def _open_results(self):
-        """Открывает папку с результатом."""
+        """Открывает сохранённый результат в системном просмотрщике.
+
+        Раньше здесь открывалась папка ФРАГМЕНТОВ (_current_dir) — то есть
+        исходники, а не результат склейки."""
+        if self._saved_path and os.path.exists(self._saved_path):
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._saved_path))
+            return
+        # Файла нет (сохранение упало) — открываем папку.
         from ui.tab_helpers import open_folder
-        open_folder(self._current_dir())
+        os.makedirs(config.OUTPUT_OVERVIEW, exist_ok=True)
+        open_folder(config.OUTPUT_OVERVIEW)
 
     def _on_failed(self, msg):
         self.stitch_btn.setEnabled(True)
@@ -439,33 +475,39 @@ class AssembleTab(QWidget):
         QMessageBox.critical(self, "Ошибка склейки", msg)
 
     # ── Сохранение ──
-    def _save_result(self):
+    def _autosave(self):
+        """Сохраняет результат в overview/overview.png БЕЗ диалога.
+
+        Диалога нет намеренно: путь всегда один, а лишний шаг между «склеить» и
+        «посмотреть» не нужен. Файл перезаписывается — это осознанно, склейка
+        воспроизводима из тех же фрагментов."""
         if self._result_img is None:
             return
-        default = os.path.join(config.OUTPUT_OVERVIEW, "overview.png")
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Сохранить обзорную карту", default,
-            "PNG (*.png);;PDF (*.pdf)")
-        if not path:
-            return
-        # В ФАЙЛ сетка идёт по галочке «Нанести сетку с подписями»
-        # (переключатель «Сетка в превью» на файл не влияет).
+        os.makedirs(config.OUTPUT_OVERVIEW, exist_ok=True)
+        path = os.path.join(config.OUTPUT_OVERVIEW, "overview.png")
+
+        # В ФАЙЛ сетка идёт по галочке «Нанести сетку с подписями — в файл»
+        # (переключатель «Показать сетку в превью» на файл не влияет).
         img = self._result_img
         if self.grid_cb.isChecked() and self._centers:
             from core.imaging import draw_fragment_grid
             img = draw_fragment_grid(img, self._centers, self._cols,
                                      self._rows, self._current_color())
         try:
-            if path.lower().endswith(".pdf"):
-                from core.imaging import save_as_pdf
-                # save_as_pdf ждёт поля кортежем (top, bottom, left, right).
-                save_as_pdf(img, path, 210, 297, (7, 7, 7, 7),
-                            config.DEFAULT_DPI)
-            else:
-                img.save(path)
-            QMessageBox.information(self, "Сохранено", f"Файл сохранён:\n{path}")
+            img.save(path)
+            self._saved_path = path
         except Exception as e:
-            QMessageBox.critical(self, "Ошибка", str(e))
+            self._saved_path = None
+            QMessageBox.critical(self, "Ошибка сохранения", str(e))
+
+    def _on_grid_toggled(self):
+        """Галочка сетки или её цвет изменились → пересохраняем файл.
+
+        Без этого сохранённый PNG остался бы с прежней сеткой, хотя настройка
+        уже другая — пользователь бы открыл файл и не понял, почему."""
+        if self._result_img is None:
+            return
+        self._autosave()
 
     def _choose_dir(self):
         d = QFileDialog.getExistingDirectory(self, "Папка с фрагментами",
@@ -477,7 +519,6 @@ class AssembleTab(QWidget):
     def save_settings(self, s):
         s.setValue("assemble/area_perim", self.area_perim.text())
         s.setValue("assemble/frag_perim", self.frag_perim.text())
-        s.setValue("assemble/prefix", self.prefix_edit.text())
         s.setValue("assemble/dir", self._current_dir())
         s.setValue("assemble/grid", self.grid_cb.isChecked())
         s.setValue("assemble/color", self.color_combo.currentIndex())
@@ -489,9 +530,6 @@ class AssembleTab(QWidget):
         frag = s.value("assemble/frag_perim")
         if frag:
             self.frag_perim.setText(str(frag))
-        prefix = s.value("assemble/prefix")
-        if prefix is not None:
-            self.prefix_edit.setText(str(prefix))
         d = s.value("assemble/dir")
         if d:
             self._set_dir(str(d))

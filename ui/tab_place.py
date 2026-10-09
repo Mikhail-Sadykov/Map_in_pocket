@@ -2,9 +2,9 @@
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QComboBox, QApplication, QCompleter,
+    QPushButton, QComboBox, QApplication, QFrame, QSizePolicy,
 )
-from PySide6.QtCore import Signal, Qt, QTimer, QStringListModel, QLocale
+from PySide6.QtCore import Signal, Qt, QLocale
 from PySide6.QtGui import QDoubleValidator
 
 from ui.map_view import MapView
@@ -13,6 +13,10 @@ from ui.workers import GeocodeWorker
 from core import config
 
 from PySide6.QtWidgets import QStyledItemDelegate, QStyle
+
+# Знаков после точки в координатах. 5 знаков ≈ 1 метр на местности.
+COORD_PRECISION = 5
+
 
 class _CenteredItemDelegate(QStyledItemDelegate):
     def paint(self, painter, option, index):
@@ -33,9 +37,6 @@ class PlaceTab(QWidget):
         # у них и превью серое, и скачивание упадёт с MissingApiKeyError.
         self._providers = config.available_providers()
         self._provider_keys = list(self._providers.keys())
-        # Кэш подсказок: нужен, чтобы по выбранной строке найти координаты.
-        self._suggest_cache = []
-        self._suggest_worker = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
@@ -53,28 +54,6 @@ class PlaceTab(QWidget):
         search_row.addWidget(self.search_btn)
         root.addLayout(search_row)
 
-        # ── Автодополнение населённых пунктов ──
-        # У Nominatim нет отдельного autocomplete-эндпоинта, поэтому дёргаем
-        # обычный /search. КРИТИЧНО: только через дебаунс. Без него запрос
-        # уходил бы на каждую букву — это нарушение Usage Policy (лимит ~1
-        # req/sec) и прямой путь к бану по IP.
-        self._suggest_timer = QTimer(self)
-        self._suggest_timer.setSingleShot(True)
-        self._suggest_timer.setInterval(500)   # пауза после последней буквы
-        self._suggest_timer.timeout.connect(self._fetch_suggestions)
-
-        self._completer_model = QStringListModel(self)
-        self._completer = QCompleter(self._completer_model, self)
-        self._completer.setCaseSensitivity(Qt.CaseInsensitive)
-        # Unfiltered: список уже отфильтрован сервером, повторно резать нечего.
-        self._completer.setCompletionMode(QCompleter.UnfilteredPopupCompletion)
-        self._completer.setMaxVisibleItems(8)
-        self._completer.activated.connect(self._on_suggestion_picked)
-        self.search_edit.setCompleter(self._completer)
-        # textEdited, а не textChanged: срабатывает только на ввод человеком,
-        # не на программный setText() — иначе load_settings() слал бы запрос.
-        self.search_edit.textEdited.connect(self._on_search_typed)
-
         # ── Результаты (скрыты до первого поиска) ──
         self.results_row = QHBoxLayout()
         self.results_label = QLabel("Результаты:")
@@ -88,34 +67,36 @@ class PlaceTab(QWidget):
         root.addWidget(self.results_widget)
 
         # ── Валидаторы координат ──
-        # Только цифры, 4 знака после точки, в допустимых диапазонах.
+        # Только цифры, 5 знаков после точки, в допустимых диапазонах.
+        # 5-й знак — это ~1 метр на местности; 4-го (~11 м) не хватало для
+        # точного позиционирования на крупных зумах.
         # QLocale.C обязателен: иначе на русской Windows валидатор ждёт запятую
-        # как десятичный разделитель и отвергает «56.8389».
+        # как десятичный разделитель и отвергает «56.83891».
         c_locale = QLocale(QLocale.C)
 
-        lat_validator = QDoubleValidator(-90.0, 90.0, 4)
+        lat_validator = QDoubleValidator(-90.0, 90.0, COORD_PRECISION)
         lat_validator.setNotation(QDoubleValidator.StandardNotation)
         lat_validator.setLocale(c_locale)
 
-        lon_validator = QDoubleValidator(-180.0, 180.0, 4)
+        lon_validator = QDoubleValidator(-180.0, 180.0, COORD_PRECISION)
         lon_validator.setNotation(QDoubleValidator.StandardNotation)
         lon_validator.setLocale(c_locale)
 
         # ── Координаты ──
         coord_row = QHBoxLayout()
         coord_row.addWidget(QLabel("Широта:"))
-        self.lat_edit = QLineEdit("56.8389")
+        self.lat_edit = QLineEdit("56.83890")
         self.lat_edit.setValidator(lat_validator)
-        self.lat_edit.setFixedWidth(70)
+        self.lat_edit.setFixedWidth(84)
         self.lat_edit.setAlignment(Qt.AlignCenter)
         self.lat_edit.returnPressed.connect(self._apply_coords)
         self.lat_edit.textEdited.connect(
             lambda t, e=self.lat_edit: self._fix_decimal_comma(t, e))
         coord_row.addWidget(self.lat_edit)
         coord_row.addWidget(QLabel("Долгота:"))
-        self.lon_edit = QLineEdit("60.6057")
+        self.lon_edit = QLineEdit("60.60570")
         self.lon_edit.setValidator(lon_validator)
-        self.lon_edit.setFixedWidth(70)
+        self.lon_edit.setFixedWidth(84)
         self.lon_edit.setAlignment(Qt.AlignCenter)
         self.lon_edit.returnPressed.connect(self._apply_coords)
         self.lon_edit.textEdited.connect(
@@ -146,14 +127,27 @@ class PlaceTab(QWidget):
         style_row.addStretch(1)   # прижимаем поле влево, пустое место — справа
         root.addLayout(style_row)
 
+        # ── Подсказка + индикатор зума ──
+        # Плашка в стиле вкладки «Печать» (QFrame#HintPill): голубой фон,
+        # скруглённая рамка, синий жирный текст с эмодзи.
         hint_row = QHBoxLayout()
         hint_row.setSpacing(12)
-        hint = QLabel("Кликните по карте или введите координаты / название.")
-        hint.setObjectName("Muted")
-        # Разрешаем hint сжиматься (а не налезать на индикатор зума).
-        from PySide6.QtWidgets import QSizePolicy
-        hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        hint_row.addWidget(hint, 1)
+
+        hint_box = QFrame()
+        hint_box.setObjectName("HintPill")
+        # Fixed по горизонтали: плашка должна быть по ширине текста, а не
+        # растягиваться на всё окно (иначе на широком экране это простыня).
+        hint_box.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        hb = QHBoxLayout(hint_box)
+        hb.setContentsMargins(14, 8, 14, 8)
+        hint = QLabel("💡 Кликните по карте или введите координаты / название.")
+        hint.setStyleSheet("color:#2f6fed; font-weight:600;")
+        hb.addWidget(hint)
+        hint_row.addWidget(hint_box, 0)
+
+        # Пустота между плашкой и индикатором зума.
+        hint_row.addStretch(1)
+
         # Индикатор зума / масштаба — справа, синий и жирнее для заметности.
         self.zoom_label = QLabel("")
         self.zoom_label.setObjectName("ZoomHint")
@@ -196,63 +190,6 @@ class PlaceTab(QWidget):
             self.map.set_view(lat, lon, 13)
         except ValueError:
             pass
-
-    # ── Автодополнение ──
-    def _on_search_typed(self, text):
-        """Пользователь печатает → перезапуск дебаунса.
-        Запрос уйдёт только после паузы в 500 мс, а не на каждую букву."""
-        if len(text.strip()) < 3:
-            self._suggest_timer.stop()
-            self._suggest_cache = []
-            self._completer_model.setStringList([])
-            return
-        # start() на уже запущенном таймере = рестарт отсчёта с нуля.
-        self._suggest_timer.start()
-
-    def _fetch_suggestions(self):
-        """Дебаунс истёк → запрашиваем подсказки у геокодера."""
-        query = self.search_edit.text().strip()
-        if len(query) < 3:
-            return
-        # Результат предыдущего worker'а уже неактуален — отцепляем его,
-        # иначе он может перезаписать подсказки более свежего запроса.
-        if self._suggest_worker is not None:
-            try:
-                self._suggest_worker.done.disconnect()
-                self._suggest_worker.failed.disconnect()
-            except (RuntimeError, TypeError):
-                pass
-        self._suggest_worker = GeocodeWorker(query)
-        self._suggest_worker.done.connect(self._fill_suggestions)
-        # Ошибку глушим намеренно: подсказки — вспомогательная функция, ронять
-        # из-за них UI незачем. Явный поиск по кнопке сообщит о проблеме сам.
-        self._suggest_worker.failed.connect(lambda _msg: None)
-        self._suggest_worker.start()
-
-    def _fill_suggestions(self, results):
-        """Заполняет выпадающий список подсказок."""
-        self._suggest_cache = results or []
-        names = [r.get("display_name", "") for r in self._suggest_cache
-                 if r.get("display_name")]
-        self._completer_model.setStringList(names)
-        # Показываем popup, только если поле всё ещё в фокусе: пользователь мог
-        # уйти на карту, пока летел запрос — всплывающий список поверх карты
-        # выглядел бы как баг.
-        if names and self.search_edit.hasFocus():
-            self._completer.complete()
-
-    def _on_suggestion_picked(self, text):
-        """Пользователь выбрал подсказку → сразу ставим метку."""
-        for item in self._suggest_cache:
-            if item.get("display_name") != text:
-                continue
-            try:
-                lat = float(item["lat"])
-                lon = float(item["lon"])
-            except (KeyError, ValueError, TypeError):
-                return
-            self._set_place(lat, lon, center=True)
-            return
 
     # ── Поиск ──
     def _do_search(self):
@@ -356,8 +293,10 @@ class PlaceTab(QWidget):
 
     # ── Общая установка места ──
     def _set_place(self, lat, lon, center=False):
-        self.lat_edit.setText(f"{lat:.4f}")
-        self.lon_edit.setText(f"{lon:.4f}")
+        # Формат должен совпадать с точностью валидатора, иначе клик по карте
+        # округлял бы координату грубее, чем разрешено вводить руками.
+        self.lat_edit.setText(f"{lat:.{COORD_PRECISION}f}")
+        self.lon_edit.setText(f"{lon:.{COORD_PRECISION}f}")
         self.map.set_marker(lat, lon)
         if center:
             self.map.set_view(lat, lon)
@@ -383,8 +322,8 @@ class PlaceTab(QWidget):
         """Восстанавливает населённый пункт и стиль карты прошлой сессии."""
         query = s.value("place/query")
         if query:
-            # setText() не эмитит textEdited → автодополнение не сработает
-            # и лишнего запроса к геокодеру при старте не будет.
+            # Только подставляем текст. Поиск НЕ запускается: обращения к
+            # геокодеру идут строго по Enter или кнопке «Найти».
             self.search_edit.setText(str(query))
         style = s.value("place/style", type=int)
         if style is not None and 0 <= style < self.style_combo.count():

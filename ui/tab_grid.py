@@ -8,8 +8,16 @@ from PySide6.QtWidgets import (
     QPushButton, QComboBox, QCheckBox, QFrame, QFileDialog, QProgressBar,
     QMessageBox, QSpinBox,
 )
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, Signal, QSize, QTimer
+from PySide6.QtGui import QIcon, QIntValidator
+
+# Пределы размеров (сторона квадрата, км).
+# Область — до 999 км; фрагмент — до 99 км (больше не имеет смысла: фрагмент
+# должен быть заметно меньше области, иначе сетка вырождается в один квадрат).
+AREA_MIN_KM = 1
+AREA_MAX_KM = 999
+FRAG_MIN_KM = 1
+FRAG_MAX_KM = 99
 
 from core import config
 from core.grid import (build_grid_centers, fragment_png_path, col_label,
@@ -61,9 +69,22 @@ class GridTab(QWidget):
         title.setObjectName("CardTitle")
         cg.addWidget(title, 0, 0, 1, 3)
 
+        # Дебаунс пересчёта сетки.
+        # Поля шлют textChanged на КАЖДЫЙ символ, а _on_size_changed делает
+        # авто-подбор зума и полный пересчёт сетки с перерисовкой карты. Ввод
+        # «100» давал три пересчёта подряд (1 → 10 → 100), каждый с залпом
+        # запросов тайлов. Лишние залпы никто не отменяет — сервер видит
+        # всплеск и троттлит, тайлы актуального зума не доезжают.
+        self._size_timer = QTimer(self)
+        self._size_timer.setSingleShot(True)
+        self._size_timer.setInterval(400)
+        self._size_timer.timeout.connect(self._apply_size)
+
         # Размер области (сторона квадрата в км).
         cg.addWidget(QLabel("Размер области (ШxВ км):"), 1, 0)
         self.area_perim = QLineEdit("8")
+        # Только целые 1–999: буквы и 4-я цифра не вводятся.
+        self.area_perim.setValidator(QIntValidator(AREA_MIN_KM, AREA_MAX_KM, self))
         self.area_perim.setFixedWidth(60)
         self.area_perim.setAlignment(Qt.AlignCenter)
         self.area_perim.textChanged.connect(self._on_size_changed)
@@ -72,6 +93,8 @@ class GridTab(QWidget):
         # Размер фрагмента (сторона квадрата в км).
         cg.addWidget(QLabel("Размер фрагмента (ШxВ км):"), 2, 0)
         self.frag_perim = QLineEdit("4")
+        # Только целые 1–99: буквы и 3-я цифра не вводятся.
+        self.frag_perim.setValidator(QIntValidator(FRAG_MIN_KM, FRAG_MAX_KM, self))
         self.frag_perim.setFixedWidth(60)
         self.frag_perim.setAlignment(Qt.AlignCenter)
         self.frag_perim.textChanged.connect(self._on_size_changed)
@@ -350,7 +373,13 @@ class GridTab(QWidget):
         return build_grid_centers(self._lat, self._lon, area_r, frag_r, zoom), zoom
 
     def _on_size_changed(self):
-        """Размер области/фрагмента изменился → авто-подбор зума + пересчёт."""
+        """Размер изменён → перезапуск дебаунса.
+        Пересчёт произойдёт, когда пользователь закончит ввод, а не на каждый
+        набранный символ."""
+        self._size_timer.start()   # start() на активном таймере = рестарт
+
+    def _apply_size(self):
+        """Дебаунс истёк → авто-подбор зума + пересчёт сетки."""
         self._zoom_guard = True
         self.zoom_spin.setValue(self._auto_zoom_for_frag())
         self._zoom_guard = False

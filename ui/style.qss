@@ -271,3 +271,54 @@ QPushButton#ZoomCtl:hover {
 QPushButton#ZoomCtl:pressed {
     background: #e6ebf2;
 }
+
+/* ===== Вкладка «Обратная связь» ===== */
+
+/* Плашка под иконкой: мягкий синий квадрат */
+QLabel#IconPlate {
+    background: #dbe7fb;
+    border-radius: 10px;
+}
+
+/* Строка-элемент списка внутри карточки */
+QFrame#ListRow {
+    background: #fbfcfe;
+    border: 1px solid #e6eaf2;
+    border-radius: 10px;
+}
+QFrame#ListRow:hover {
+    background: #f5f8fd;
+    border-color: #c9d9f5;
+}
+
+/* Блок «Идеи и предложения» — пунктирная рамка */
+QFrame#IdeaBox {
+    background: #fbfcfe;
+    border: 1px dashed #c9d4e8;
+    border-radius: 12px;
+}
+
+/* Горизонтальная линия-разделитель в футере */
+QFrame#Divider {
+    background: #e6eaf2;
+    border: none;
+    max-height: 1px;
+    min-height: 1px;
+}
+
+/* Подпись футера */
+QLabel#FooterNote {
+    color: #a0a7b6;
+    font-size: 12px;
+}
+
+/* Значение поля (жирное, тёмное) */
+QLabel#FieldValue {
+    font-weight: 600;
+    color: #1f2733;
+}
+
+/* Подпись поля (слева от значения) */
+QLabel#FieldCaption {
+    color: #4a5266;
+}

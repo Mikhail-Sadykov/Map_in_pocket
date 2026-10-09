@@ -6,10 +6,20 @@ import time
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit,
     QPushButton, QComboBox, QSpinBox, QFrame, QFileDialog, QProgressBar,
-    QMessageBox, QStyledItemDelegate,
+    QMessageBox, QStyledItemDelegate, QSizePolicy,
 )
-from PySide6.QtCore import Qt, Signal, QSize
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, Signal, QSize, QTimer
+from PySide6.QtGui import QIcon, QIntValidator
+
+# Точность координат: 5 знаков ≈ 1 метр на местности.
+# Должна совпадать с COORD_PRECISION во вкладке 1, иначе одно и то же место
+# показывалось бы с разной точностью на разных вкладках.
+COORD_PRECISION = 5
+
+# Размер области (сторона квадрата, км). Максимум 999 — это ~1 млн тайлов
+# на крупном зуме, дальше скачивание становится бессмысленным.
+AREA_MIN_KM = 1
+AREA_MAX_KM = 999
 
 from core import config
 from core.geo import (
@@ -79,9 +89,23 @@ class FullmapTab(QWidget):
         self.lon_value.setStyleSheet("color:#2f6fed; font-weight:600;")
         coord_row.addWidget(self.lon_value)
         coord_row.addSpacing(16)
+        # Дебаунс перерисовки карты.
+        # perim_edit шлёт textChanged на КАЖДЫЙ символ. Без дебаунса ввод «100»
+        # давал три полных перерисовки: авто-зум под 1 км → set_view(z=15),
+        # под 10 км → set_view(z=12), под 100 км → set_view(z=8). Каждый
+        # set_view — залп запросов тайлов; первые два уже не нужны, но Leaflet
+        # их не отменяет. Сервер видит всплеск, троттлит — и тайлы АКТУАЛЬНОГО
+        # зума не доезжают. Отсюда белые квадраты именно на этой вкладке.
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(400)
+        self._preview_timer.timeout.connect(self._apply_params)
+
         coord_row.addWidget(QLabel("Размер области (ШxВ км):"))
         self.perim_edit = QLineEdit("4")
-        self.perim_edit.setFixedWidth(45)
+        # Только целые числа 1–999: буквы не вводятся, 4-я цифра отсекается.
+        self.perim_edit.setValidator(QIntValidator(AREA_MIN_KM, AREA_MAX_KM, self))
+        self.perim_edit.setFixedWidth(56)   # под три цифры
         self.perim_edit.setAlignment(Qt.AlignCenter)
         self.perim_edit.textChanged.connect(self._on_params_changed)
         coord_row.addWidget(self.perim_edit)
@@ -89,12 +113,19 @@ class FullmapTab(QWidget):
         pg.addLayout(coord_row, 1, 0, 1, 4)
 
         # Подсказка: что означает синяя рамка на карте.
-        hint = QLabel("Синей рамкой на карте показана область, которая будет "
-                      "сохранена. Размер задаётся полем выше; метку можно "
-                      "перетащить прямо на карте.")
-        hint.setObjectName("Muted")
+        # Плашка QFrame#HintPill — тот же вид, что на вкладках 1 и 4.
+        # В отличие от вкладки 1, здесь колонка узкая, поэтому плашка тянется
+        # по ширине карточки, а текст переносится (setWordWrap).
+        hint_box = QFrame()
+        hint_box.setObjectName("HintPill")
+        hb = QHBoxLayout(hint_box)
+        hb.setContentsMargins(14, 8, 14, 8)
+        hint = QLabel("💡 Синей рамкой показана область для сохранения. "
+                      "Метку можно перетащить прямо на карте.")
+        hint.setStyleSheet("color:#2f6fed; font-weight:600;")
         hint.setWordWrap(True)
-        pg.addWidget(hint, 2, 0, 1, 4)
+        hb.addWidget(hint)
+        pg.addWidget(hint_box, 2, 0, 1, 4)
 
         left.addWidget(params)
 
@@ -283,8 +314,8 @@ class FullmapTab(QWidget):
         self._lat = lat
         self._lon = lon
         self._has_place = True
-        self.lat_value.setText(f"{lat:.4f}")
-        self.lon_value.setText(f"{lon:.4f}")
+        self.lat_value.setText(f"{lat:.{COORD_PRECISION}f}")
+        self.lon_value.setText(f"{lon:.{COORD_PRECISION}f}")
         # Переставляем метку в точку клика и обновляем рамку области.
         if self.map._is_ready:
             self.map.set_marker(lat, lon)
@@ -299,8 +330,8 @@ class FullmapTab(QWidget):
         self._lat = lat
         self._lon = lon
         self._has_place = True
-        self.lat_value.setText(f"{lat:.4f}")
-        self.lon_value.setText(f"{lon:.4f}")
+        self.lat_value.setText(f"{lat:.{COORD_PRECISION}f}")
+        self.lon_value.setText(f"{lon:.{COORD_PRECISION}f}")
         self._update_preview()
         self._update_download_state()
 
@@ -356,6 +387,12 @@ class FullmapTab(QWidget):
         return max(1, min(19, best))
 
     def _on_params_changed(self):
+        """Параметр изменён → перезапуск дебаунса.
+        Перерисовка карты произойдёт, когда пользователь закончит ввод."""
+        self._preview_timer.start()   # start() на активном таймере = рестарт
+
+    def _apply_params(self):
+        """Дебаунс истёк → пересчитываем зум и перерисовываем карту."""
         # Авто-подбор зума под новый размер области (перекрывает ручной).
         self._zoom_guard = True
         self.zoom_spin.setValue(self._auto_zoom_for_side())

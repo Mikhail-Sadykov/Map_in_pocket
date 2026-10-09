@@ -19,6 +19,20 @@ from ui.tab_feedback import FeedbackTab
 from ui.tab_donate import DonateTab
 
 
+# Размер окна по умолчанию.
+DEFAULT_W = 1600
+DEFAULT_H = 1000
+
+# Версия схемы геометрии. Инкрементируется при смене DEFAULT_W/DEFAULT_H.
+#
+# Зачем: restoreGeometry() восстанавливает размер, сохранённый при прошлом
+# закрытии, и затирает resize(). Из-за этого смена дефолта не действовала бы
+# ни на одного существующего пользователя — у всех окно осталось бы прежним.
+# При несовпадении версии сохранённую геометрию игнорируем и берём новый дефолт.
+GEOMETRY_VERSION = 2
+
+DONATE_LOCKED = True
+
 class StretchTabBar(QTabBar):
     """Вкладки занимают всю ширину, но не уже своего содержимого."""
 
@@ -60,15 +74,15 @@ class StretchTabBar(QTabBar):
 
     def refresh_layout(self):
         """Форсированный пересчёт ширины вкладок.
-        updateGeometry() и invalidate() layout'а НЕ сбрасывают внутренний кэш
-        размеров QTabBar — Qt пересчитывает его лениво, по факту только при
-        переключении вкладки. setIconSize() внутри дёргает приватный
-        QTabBarPrivate::refresh(), который кэш сбрасывает. Qt игнорирует
-        вызов с тем же значением, поэтому меняем размер туда-обратно."""
-        size = self.iconSize()
-        self.setIconSize(QSize(size.width() + 1, size.height() + 1))
-        self.setIconSize(size)
+        updateGeometry() помечает геометрию грязной, но Qt пересчитывает
+        лениво — по факту только при переключении вкладки. Дёргаем явно."""
         self.updateGeometry()
+        # Пересобираем layout родителя (QTabWidget) — это заставляет Qt
+        # заново запросить tabSizeHint для всех вкладок.
+        p = self.parentWidget()
+        if p is not None and p.layout() is not None:
+            p.layout().invalidate()
+            p.layout().activate()
         self.update()
 
     def resizeEvent(self, event):
@@ -83,7 +97,9 @@ class MainWindow(QMainWindow):
         icon_path = os.path.join(os.path.dirname(__file__), "icons", "mip.ico")
         if os.path.exists(icon_path):
             self.setWindowIcon(QIcon(icon_path))
-        self.resize(1280, 860)
+        # 1600×1000: под область предпросмотра карты. На мониторах 1920×1080
+        # окно займёт почти весь экран — это осознанно, карту надо видеть.
+        self.resize(DEFAULT_W, DEFAULT_H)
 
         ensure_dirs()
 
@@ -132,8 +148,13 @@ class MainWindow(QMainWindow):
                          "Обратная связь")
         # Вкладка «Поддержать проект».
         self.donate_tab = DonateTab()
-        self.tabs.addTab(self.donate_tab, tab_icon("heart.svg"),
-                         "Поддержать")
+        self.donate_idx = self.tabs.addTab(
+            self.donate_tab,
+            tab_icon("lock.svg" if DONATE_LOCKED else "heart.svg"),
+            "Поддержать")
+        # Вкладка закрыта: замок на иконке, войти нельзя.
+        if DONATE_LOCKED:
+            self.tabs.setTabEnabled(self.donate_idx, False)
 
         # ── Синхронизация координат между вкладками ──
         # Место может задаваться на вкладке 1 (поиск/ввод/клик) ИЛИ на вкладке 2
@@ -162,9 +183,6 @@ class MainWindow(QMainWindow):
 
         # Восстанавливаем настройки прошлого сеанса.
         self._load_settings()
-
-        # Всегда стартуем в оконном режиме, даже если закрылись развёрнутыми.
-        self.setWindowState(Qt.WindowNoState)
 
     def _route_place(self, lat, lon, source):
         """Рассылает координаты всем вкладкам, кроме источника.
@@ -216,8 +234,12 @@ class MainWindow(QMainWindow):
         if proxies:
             from core.proxy import get_manager
             get_manager().set_proxies(proxies)
+        # Геометрию восстанавливаем, только если она сохранена ТЕКУЩЕЙ версией
+        # приложения. Иначе (первый запуск после смены дефолта) — оставляем
+        # размер из resize(), иначе старое сохранение его затрёт.
+        saved_ver = s.value("window/geometry_version", 0, type=int)
         geom = s.value("window/geometry")
-        if geom is not None:
+        if geom is not None and saved_ver == GEOMETRY_VERSION:
             self.restoreGeometry(geom)
         for tab in self._settings_tabs():
             if hasattr(tab, "load_settings"):
@@ -228,7 +250,8 @@ class MainWindow(QMainWindow):
         if lat and lon:
             self._restore_place(lat, lon)
         idx = s.value("window/tab", type=int)
-        if idx is not None and 0 <= idx < self.tabs.count():
+        if (idx is not None and 0 <= idx < self.tabs.count()
+                and self.tabs.isTabEnabled(idx)):
             self.tabs.setCurrentIndex(idx)
 
     def _restore_place(self, lat, lon):
@@ -281,6 +304,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         s = QSettings()
         s.setValue("window/geometry", self.saveGeometry())
+        s.setValue("window/geometry_version", GEOMETRY_VERSION)
         s.setValue("window/tab", self.tabs.currentIndex())
         if hasattr(self.place_tab, "get_coords"):
             coords = self.place_tab.get_coords()

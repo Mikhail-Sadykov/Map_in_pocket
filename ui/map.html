@@ -39,16 +39,46 @@
     var layers = {};
     var pendingStyle = null;   // setStyle() до прихода setStyles()
 
+    // Счётчик повторов на тайл: не даём зациклиться на мёртвом тайле.
+    var retryCount = {};
+    var MAX_RETRIES = 3;
+
     try {
         // ── Инициализация карты ──
+        // Слой НЕ добавляем: он придёт из setStyles(). Раньше здесь висел
+        // временный HOT-слой — он успевал запросить свои тайлы до прихода
+        // конфига, и каждая вкладка грузила карту ДВАЖДЫ (сначала HOT, потом
+        // выбранный стиль). Лишний залп запросов → 429 от сервера → белые
+        // квадраты, которые Leaflet сам не восстанавливает.
         map = L.map('map', { zoomControl: true }).setView([56.8389, 60.6057], 12);
-        // Базовый слой до прихода конфига — чтобы карта не была пустой.
-        currentLayer = L.tileLayer(
-            'https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png',
-            { maxZoom: 19, subdomains: 'abc', attribution: '© OSM France HOT' });
-        currentLayer.addTo(map);
     } catch (e) {
         showErr('Ошибка инициализации карты: ' + e.message);
+    }
+
+    // Вешает автоповтор на слой: тайл, упавший по таймауту или 429,
+    // Leaflet по умолчанию НЕ перезапрашивает — квадрат остаётся белым
+    // навсегда. Повторяем с нарастающей задержкой.
+    function attachRetry(layer) {
+        layer.on('tileerror', function (e) {
+            var img = e.tile;
+            if (!img || !img.src) return;
+            var key = img.src;
+            var n = (retryCount[key] || 0) + 1;
+            if (n > MAX_RETRIES) return;   // сдаёмся, чтобы не долбить сервер
+            retryCount[key] = n;
+            // Нарастающая пауза: 1с, 2с, 4с. Даём серверу выдохнуть,
+            // если он ответил 429 (Too Many Requests).
+            var delay = 1000 * Math.pow(2, n - 1);
+            setTimeout(function () {
+                var src = img.src;
+                img.src = '';        // сброс — иначе браузер отдаст из кэша ошибку
+                img.src = src;
+            }, delay);
+        });
+        layer.on('tileload', function (e) {
+            // Успех — забываем счётчик, чтобы память не росла.
+            if (e.tile && e.tile.src) delete retryCount[e.tile.src];
+        });
     }
 
     // Вызывается из Python: принимает словарь стилей и строит слои Leaflet.
@@ -62,15 +92,31 @@
                 attribution: c.attribution || '© OpenStreetMap',
                 tileSize: c.tileSize || 256,
                 zoomOffset: c.zoomOffset || 0,
+                // Держим уже загруженные тайлы при смене зума: карта не
+                // мигает белым, пока подтягиваются новые.
+                keepBuffer: 4,
+                // Пустая строка вместо картинки-ошибки: иначе Leaflet считает
+                // тайл «загруженным» и tileerror не сработает.
+                errorTileUrl: '',
             };
             if (c.subdomains) opts.subdomains = c.subdomains;
-            layers[key] = L.tileLayer(c.url, opts);
+            var layer = L.tileLayer(c.url, opts);
+            attachRetry(layer);
+            layers[key] = layer;
         });
+
         // Если Python успел запросить стиль до прихода конфига — применяем.
         if (pendingStyle && layers[pendingStyle]) {
             var want = pendingStyle;
             pendingStyle = null;
             setStyle(want);
+            return;
+        }
+        // Стиль не запрашивали — показываем первый доступный, иначе карта
+        // осталась бы пустой (базового слоя мы больше не создаём).
+        if (!currentLayer) {
+            var first = Object.keys(layers)[0];
+            if (first) setStyle(first);
         }
     }
 

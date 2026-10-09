@@ -8,6 +8,11 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QPixmap, QDesktopServices, QPainter, QColor, QPen
 from core.config import resource_path
 
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
+    QScrollArea, QApplication, QGraphicsBlurEffect,
+)
+
 # Placeholder-реквизиты — замените на свои.
 # logo: путь к файлу логотипа (PNG/SVG). Пусто → рамка-заглушка.
 # qr:   путь к картинке QR-кода (PNG/SVG). Пусто → серая заглушка «QR».
@@ -93,6 +98,12 @@ class DonateTab(QWidget):
         root.setContentsMargins(20, 16, 20, 16)
         root.setSpacing(14)
         scroll.setWidget(content)
+
+        # Вкладка временно закрыта: содержимое размыто.
+        blur = QGraphicsBlurEffect(content)
+        blur.setBlurRadius(14)
+        content.setGraphicsEffect(blur)
+        content.setEnabled(False)
 
         # Заголовок.
         title = QLabel("Поддержать проект")

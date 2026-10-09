@@ -9,8 +9,16 @@ from PySide6.QtWidgets import (
     QPushButton, QComboBox, QSpinBox, QCheckBox, QFrame, QFileDialog,
     QProgressBar, QMessageBox,
 )
-from PySide6.QtCore import Qt, QSize, Signal
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QSize, Signal, QTimer
+from PySide6.QtGui import QIcon, QIntValidator
+
+# Пределы ручного ввода.
+SCALE_MIN_M = 1        # метров в 1 см бумаги
+SCALE_MAX_M = 9999
+PAGE_MIN_MM = 50       # от визитки…
+PAGE_MAX_MM = 2000     # …до A0 с запасом
+MARGIN_MIN_MM = 0
+MARGIN_MAX_MM = 100
 
 from core import config
 from core.geo import (zoom_for_scale, meters_per_pixel, bbox_from_center,
@@ -67,12 +75,28 @@ class PrintTab(QWidget):
         scale_row = QHBoxLayout()
         self.seg_scale = Segmented([(t.split()[0], v)
                                     for t, v in config.PRINT_SCALE_PRESETS])
+        # Дебаунс перерисовки карты.
+        # Поля масштаба и полей шлют textChanged на КАЖДЫЙ символ, а _update_info
+        # делает set_view() — прыжок карты на новый зум. Ввод «500» давал три
+        # перерисовки подряд (5 → 50 → 500), каждая с залпом запросов тайлов.
+        # Первые два залпа уже не нужны, но Leaflet их не отменяет: сервер видит
+        # всплеск, троттлит — и тайлы АКТУАЛЬНОГО зума не доезжают. Отсюда белые
+        # квадраты именно на этой вкладке.
+        # Подписи пересчитываем сразу (это дёшево), карту двигаем по таймеру.
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(400)
+        self._preview_timer.timeout.connect(self._update_info)
+
         self.seg_scale.changed.connect(self._on_scale_seg)
         scale_row.addWidget(self.seg_scale)
         self.scale_edit = QLineEdit("500")
+        # Только целые 1–9999: буквы и 5-я цифра не вводятся.
+        self.scale_edit.setValidator(
+            QIntValidator(SCALE_MIN_M, SCALE_MAX_M, self))
         self.scale_edit.setFixedWidth(56)
         self.scale_edit.setAlignment(Qt.AlignCenter)
-        self.scale_edit.textChanged.connect(self._update_info)
+        self.scale_edit.textChanged.connect(self._on_text_changed)
         scale_row.addWidget(self.scale_edit)
         scale_row.addWidget(QLabel("м в 1 см"))
         scale_row.addStretch(1)
@@ -85,13 +109,19 @@ class PrintTab(QWidget):
         self.seg_page.changed.connect(self._on_page_seg)
         page_row.addWidget(self.seg_page)
         self.w_edit = QLineEdit("210")
+        self.w_edit.setValidator(QIntValidator(PAGE_MIN_MM, PAGE_MAX_MM, self))
         self.w_edit.setFixedWidth(46)
         self.w_edit.setAlignment(Qt.AlignCenter)
+        # textChanged не был подключён вовсе — ручной ввод размера бумаги
+        # не обновлял ни превью, ни расчёты.
+        self.w_edit.textChanged.connect(self._on_text_changed)
         page_row.addWidget(self.w_edit)
         page_row.addWidget(QLabel("×"))
         self.h_edit = QLineEdit("297")
+        self.h_edit.setValidator(QIntValidator(PAGE_MIN_MM, PAGE_MAX_MM, self))
         self.h_edit.setFixedWidth(46)
         self.h_edit.setAlignment(Qt.AlignCenter)
+        self.h_edit.textChanged.connect(self._on_text_changed)
         page_row.addWidget(self.h_edit)
         page_row.addWidget(QLabel("мм"))
         page_row.addStretch(1)
@@ -169,9 +199,10 @@ class PrintTab(QWidget):
 
         def _margin_edit():
             e = QLineEdit("7")
+            e.setValidator(QIntValidator(MARGIN_MIN_MM, MARGIN_MAX_MM, e))
             e.setFixedSize(38, 30)
             e.setAlignment(Qt.AlignCenter)
-            e.textChanged.connect(self._update_info)
+            e.textChanged.connect(self._on_text_changed)
             return e
 
         def _arrow(ch):
@@ -659,6 +690,12 @@ class PrintTab(QWidget):
             if {w, h} == {pw, ph}:
                 return name
         return f"{int(w)}×{int(h)}мм"
+
+    def _on_text_changed(self):
+        """Текстовое поле изменено → перезапуск дебаунса.
+        Карта сдвинется, когда пользователь закончит ввод, а не на каждый
+        набранный символ."""
+        self._preview_timer.start()   # start() на активном таймере = рестарт
 
     # ── Превью ──
     def _update_preview(self, fit=True):

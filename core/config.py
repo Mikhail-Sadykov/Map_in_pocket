@@ -18,15 +18,29 @@ FEEDBACK_EMAIL    = "sadykov.michael.albertovich@yandex.ru"
 FEEDBACK_TELEGRAM = "@radioactive_kaktus"
 APP_CONTACT = "sadykov.michael.albertovich@yandex.ru"  # идентификация в User-Agent (OSM Tile Policy)
 
+# Репозиторий проекта.
+GITHUB_REPO     = "https://github.com/Mikhail-Sadykov/Map_in_pocket"
+GITHUB_ISSUES   = f"{GITHUB_REPO}/issues/new"
+GITHUB_RELEASES = f"{GITHUB_REPO}/releases"
+
+# Заголовки для запросов тайлов и геокодинга.
+#
+# ЧЕСТНАЯ идентификация — требование OSM Tile Usage Policy:
+# https://operations.osmfoundation.org/policies/tiles/
+#
+# Раньше здесь была подделка под Chrome + Referer на openstreetmap.fr. Это две
+# ошибки сразу:
+#   • браузерный UA — прямое нарушение политики, за него банят;
+#   • чужой Referer уходил В КАЖДЫЙ запрос, включая tile.openstreetmap.org —
+#     со стороны OSM это выглядит как сторонний сайт, ворующий их тайлы
+#     (типовой сценарий, который они режут).
+# Симптом — тайлы, не грузящиеся ни напрямую, ни через прокси/VPN.
+#
+# Имя приложения, версия и рабочий контакт — этого достаточно и это законно.
 BROWSER_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    ),
-    "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    "User-Agent": f"{APP_NAME}/{APP_VERSION} ({APP_CONTACT})",
+    "Accept": "image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5",
     "Accept-Language": "ru,en;q=0.9",
-    "Referer": "https://www.openstreetmap.fr/",
     "Connection": "keep-alive",
 }
 
@@ -35,36 +49,42 @@ BROWSER_HEADERS = {
 # resolve_url() непосредственно перед сетевым запросом (см. ниже).
 PROVIDERS = {
     # ── Без ключа ──
-    "hot":      ("OSM France HOT (гуманитарный стиль)",
-                 "https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png", False),
     "osm_orig": ("OSM Orig (стандартный стиль)",
                  "https://tile.openstreetmap.org/{z}/{x}/{y}.png", False),
-    "osmfr":    ("OSM France (стандартный стиль)",
-                 "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", False),
-    "voyager":  ("CartoDB Voyager (цветной)",
-                 "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", True),
-    "positron": ("CartoDB Positron (светлый)",
-                 "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", True),
-    "dark":     ("CartoDB Dark Matter (тёмный)",
-                 "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png", True),
-    "topo":     ("OpenTopoMap (топография)",
-                 "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", False),
-    "cyclosm":  ("CyclOSM (велосипедный)",
-                 "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", False),
+
+    # ─────────────────────────────────────────────────────────────────────
+    # ВРЕМЕННО ОТКЛЮЧЕНО. Механизм ключей (secrets.py, resolve_url,
+    # available_providers, TILE_SIZES) остаётся рабочим — чтобы вернуть стиль,
+    # достаточно раскомментировать его строку здесь.
+    # ─────────────────────────────────────────────────────────────────────
+    # "hot":      ("OSM France HOT (гуманитарный стиль)",
+    #              "https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png", False),
+    # "osmfr":    ("OSM France (стандартный стиль)",
+    #              "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", False),
+    # "voyager":  ("CartoDB Voyager (цветной)",
+    #              "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", True),
+    # "positron": ("CartoDB Positron (светлый)",
+    #              "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", True),
+    # "dark":     ("CartoDB Dark Matter (тёмный)",
+    #              "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png", True),
+    # "topo":     ("OpenTopoMap (топография)",
+    #              "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", False),
+    # "cyclosm":  ("CyclOSM (велосипедный)",
+    #              "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", False),
     # ── MapTiler (нужен ключ; тайлы 512×512) ──
-    "mt_streets":   ("MapTiler Streets (детальный)",
-                     "https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key={key}", False),
-    "mt_outdoor":   ("MapTiler Outdoor (рельеф, тропы)",
-                     "https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key={key}", False),
-    "mt_satellite": ("MapTiler Satellite (спутник)",
-                     "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}", False),
+    # "mt_streets":   ("MapTiler Streets (детальный)",
+    #                  "https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key={key}", False),
+    # "mt_outdoor":   ("MapTiler Outdoor (рельеф, тропы)",
+    #                  "https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key={key}", False),
+    # "mt_satellite": ("MapTiler Satellite (спутник)",
+    #                  "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}", False),
     # ── Thunderforest (нужен ключ; тайлы 256×256) ──
-    "tf_landscape": ("Thunderforest Landscape (ландшафт)",
-                     "https://{s}.tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey={key}", False),
-    "tf_outdoors":  ("Thunderforest Outdoors (туризм)",
-                     "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}", False),
-    "tf_cycle":     ("Thunderforest Cycle (велосипедный)",
-                     "https://{s}.tile.thunderforest.com/cycle/{z}/{x}/{y}.png?apikey={key}", False),
+    # "tf_landscape": ("Thunderforest Landscape (ландшафт)",
+    #                  "https://{s}.tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey={key}", False),
+    # "tf_outdoors":  ("Thunderforest Outdoors (туризм)",
+    #                  "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}", False),
+    # "tf_cycle":     ("Thunderforest Cycle (велосипедный)",
+    #                  "https://{s}.tile.thunderforest.com/cycle/{z}/{x}/{y}.png?apikey={key}", False),
 }
 
 SUBDOMAINS = ["a", "b", "c"]
@@ -186,58 +206,49 @@ def available_providers():
 # Впишите свои зеркала при необходимости; для стилей без зеркал список из
 # одного URL — тогда переключаться не на что, сработает обычная остановка.
 PROVIDER_MIRRORS = {
-    "hot": [
-        "https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-        "https://a.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-        "https://b.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-        "https://c.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-    ],
     "osm_orig": [
         "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
         "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
         "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
         "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
     ],
-    "osmfr": [
-        "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png",
-    ],
-    "voyager": [
-        "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-    ],
-    "positron": [
-        "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
-    ],
-    "dark": [
-        "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
-    ],
-    "topo": [
-        "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-    ],
-    "cyclosm": [
-        "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
-        "https://a.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
-        "https://b.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
-        "https://c.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png",
-    ],
-    # Платные провайдеры — зеркал нет, единственный официальный хост.
-    "mt_streets": [
-        "https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key={key}",
-    ],
-    "mt_outdoor": [
-        "https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key={key}",
-    ],
-    "mt_satellite": [
-        "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}",
-    ],
-    "tf_landscape": [
-        "https://{s}.tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey={key}",
-    ],
-    "tf_outdoors": [
-        "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}",
-    ],
-    "tf_cycle": [
-        "https://{s}.tile.thunderforest.com/cycle/{z}/{x}/{y}.png?apikey={key}",
-    ],
+
+    # ─────────────────────────────────────────────────────────────────────
+    # ВРЕМЕННО ОТКЛЮЧЕНО вместе с соответствующими стилями в PROVIDERS.
+    # Французские хосты (openstreetmap.fr) убраны: не отвечают ни напрямую,
+    # ни через прокси/VPN.
+    # ─────────────────────────────────────────────────────────────────────
+    # "voyager": [
+    #     "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
+    # ],
+    # "positron": [
+    #     "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+    # ],
+    # "dark": [
+    #     "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+    # ],
+    # "topo": [
+    #     "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+    # ],
+    # ── Платные провайдеры: зеркал нет, единственный официальный хост ──
+    # "mt_streets": [
+    #     "https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key={key}",
+    # ],
+    # "mt_outdoor": [
+    #     "https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key={key}",
+    # ],
+    # "mt_satellite": [
+    #     "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}",
+    # ],
+    # "tf_landscape": [
+    #     "https://{s}.tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey={key}",
+    # ],
+    # "tf_outdoors": [
+    #     "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}",
+    # ],
+    # "tf_cycle": [
+    #     "https://{s}.tile.thunderforest.com/cycle/{z}/{x}/{y}.png?apikey={key}",
+    # ],
 }
 
 
