@@ -9,7 +9,7 @@
 #define AppName        "MIP"
 #define AppFullName    "MIP - Map in Pocket"
 #ifndef AppVersion
-  #define AppVersion   "1.1.0"
+  #define AppVersion   "1.1.1"
 #endif
 #define AppPublisher   "Mikhail"
 #define AppExeName     "MIP.exe"
@@ -19,8 +19,11 @@ AppId={{8F3A1C42-5D7E-4B29-9A16-2E4F7C8D3B15}
 AppName={#AppFullName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\{#AppName}
-DefaultGroupName={#AppName}
+DefaultDirName={autopf}\Map in Pocket
+DefaultGroupName=Map in Pocket
+; Не брать папку прошлой установки: иначе обновление снова встанет в старую.
+UsePreviousAppDir=no
+UsePreviousGroup=no
 ; Иконка установщика и запись в «Программы и компоненты».
 SetupIconFile=ui\icons\mip.ico
 UninstallDisplayIcon={app}\{#AppExeName}
@@ -31,6 +34,8 @@ OutputBaseFilename=MIP-{#AppVersion}-setup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Страница приветствия показывает название вместе с версией.
+DisableWelcomePage=no
 ; Установка в Program Files требует прав администратора.
 PrivilegesRequired=admin
 ; 64-битная сборка.

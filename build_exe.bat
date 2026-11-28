@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-set "APP_VERSION=1.1.0"
+set "APP_VERSION=1.1.1"
 
 echo ============================================
 echo   Building MIP.exe %APP_VERSION% (no installer)
