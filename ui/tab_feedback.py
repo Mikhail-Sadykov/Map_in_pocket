@@ -207,7 +207,21 @@ class FeedbackTab(QWidget):
         col.addWidget(sub)
         row.addLayout(col, 1)
 
-        btn = QPushButton("Предложить идею")
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addWidget(self._idea_button(
+            "Идея в Telegram", config.IDEAS_TELEGRAM))
+        # GitHub Issues, а не mailto: почтовый клиент у большинства не настроен,
+        # и кнопка бы просто не срабатывала. Issues открываются в браузере.
+        buttons.addWidget(self._idea_button(
+            "Предложить идею", config.GITHUB_ISSUES))
+        row.addLayout(buttons)
+
+        return box
+
+    @staticmethod
+    def _idea_button(text, url):
+        btn = QPushButton(text)
         btn.setObjectName("Accent")
         btn.setCursor(Qt.PointingHandCursor)
         # Белая иконка: синяя на синей кнопке была бы не видна.
@@ -216,17 +230,12 @@ class FeedbackTab(QWidget):
             btn.setIcon(QIcon(icon_path))
             btn.setIconSize(QSize(16, 16))
         btn.setMinimumHeight(42)
-        btn.setMinimumWidth(190)
+        btn.setMinimumWidth(210)
         # Не даём кнопке сжиматься: без этого длинный текст слева выдавливает
         # её и надпись обрезается.
         btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        # GitHub Issues, а не mailto: почтовый клиент у большинства не настроен,
-        # и кнопка бы просто не срабатывала. Issues открываются в браузере
-        # всегда, и обращения не теряются.
-        btn.clicked.connect(lambda: _open_url(config.GITHUB_ISSUES))
-        row.addWidget(btn)
-
-        return box
+        btn.clicked.connect(lambda _=False, u=url: _open_url(u))
+        return btn
 
     # ── Футер ──
     def _footer(self):

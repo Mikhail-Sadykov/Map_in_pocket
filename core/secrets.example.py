@@ -16,3 +16,7 @@ API_KEYS = {
     "maptiler":      "",
     "thunderforest": "",
 }
+
+
+# Прокси по умолчанию, например socks5://login:password@host:port ("" — без него).
+DEFAULT_PROXY = ""

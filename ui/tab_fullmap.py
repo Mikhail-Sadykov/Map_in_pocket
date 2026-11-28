@@ -29,6 +29,7 @@ from core.geo import (
 from ui.map_view import MapView
 from ui.widgets import Segmented
 from ui.widgets_combo import CenteredComboBox
+from ui.style_dialog import make_style_row
 from ui.workers import DownloadWorker
 
 
@@ -46,6 +47,9 @@ class FullmapTab(QWidget):
 
     # Новые координаты после перетаскивания метки на этой вкладке.
     place_changed = Signal(float, float)
+    add_style_requested = Signal()      # нажата «+» у списка стилей
+    edit_style_requested = Signal()     # нажат ✎ у списка стилей
+    remove_style_requested = Signal()   # нажата «−» у списка стилей
 
     def __init__(self):
         super().__init__()
@@ -200,7 +204,11 @@ class FullmapTab(QWidget):
             self.style_combo.addItem(v[0])
         self._center_combo(self.style_combo)
         self.style_combo.currentIndexChanged.connect(self._on_style_changed)
-        pg2.addWidget(self.style_combo, 3, 1, 1, 3)
+        pg2.addLayout(make_style_row(
+            self.style_combo, self._provider_keys,
+            self.add_style_requested.emit, self.edit_style_requested.emit,
+            self.remove_style_requested.emit),
+            3, 1, 1, 3)
 
         # Файл.
         pg2.addWidget(QLabel("Файл:"), 4, 0)
@@ -235,6 +243,7 @@ class FullmapTab(QWidget):
         self.cache_btn.clicked.connect(self._manage_cache)
         info_row.addWidget(self.cache_btn)
         self.proxy_btn = QPushButton("Прокси")
+        self.proxy_btn.setToolTip("Если карта не скачивается, подключите прокси")
         self.proxy_btn.clicked.connect(self._manage_proxy)
         info_row.addWidget(self.proxy_btn)
         left.addLayout(info_row)
@@ -455,6 +464,31 @@ class FullmapTab(QWidget):
         self.scale_combo.setCurrentIndex(match if match is not None else 0)
         self._zoom_guard = False
 
+    def add_style(self, key):
+        """Новый пользовательский стиль: в конец списка, карте — новый конфиг."""
+        self._providers[key] = config.PROVIDERS[key]
+        self._provider_keys.append(key)
+        self.style_combo.addItem(config.PROVIDERS[key][0])
+        self.map.refresh_styles()
+
+    def update_style(self, key):
+        """Изменены название/адрес пользовательского стиля."""
+        idx = self._provider_keys.index(key)
+        self._providers[key] = config.PROVIDERS[key]
+        self.style_combo.setItemText(idx, config.PROVIDERS[key][0])
+        self.map.refresh_styles()
+        # Слой на карте построен по старому адресу — пересоздаём выбранный.
+        if idx == self.style_combo.currentIndex() and self.map._is_ready:
+            self.map.set_style(key)
+
+    def remove_style(self, key):
+        """Удаление пользовательского стиля из списка и превью карты."""
+        idx = self._provider_keys.index(key)
+        self._provider_keys.pop(idx)
+        self._providers.pop(key, None)
+        self.style_combo.removeItem(idx)
+        self.map.refresh_styles()
+
     def _on_style_changed(self, idx):
         if 0 <= idx < len(self._provider_keys):
             self.map.set_style(self._provider_keys[idx])
@@ -587,12 +621,11 @@ class FullmapTab(QWidget):
 
         total = cols * rows
         if total > 400:
-            r = QMessageBox.question(
-                self, "Много тайлов",
-                f"Будет скачано {total} тайлов. Это может занять время "
-                f"и нагрузить сервер OSM.\n\nПродолжить?",
-                QMessageBox.Yes | QMessageBox.No)
-            if r != QMessageBox.Yes:
+            from ui.tab_helpers import ask_yes_no
+            if not ask_yes_no(
+                    self, "Много тайлов",
+                    f"Будет скачано {total} тайлов. Это может занять время "
+                    f"и нагрузить сервер OSM.\n\nПродолжить?"):
                 return
 
         job = {

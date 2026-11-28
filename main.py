@@ -28,6 +28,10 @@ def main():
     app.setOrganizationName("MIP")
     app.setApplicationName("MIP — Map in Pocket")
     app.setStyleSheet(load_stylesheet())
+    # Пользовательские стили — до создания вкладок: они строят списки стилей
+    # в конструкторах.
+    from core.config import load_custom_providers
+    load_custom_providers()
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

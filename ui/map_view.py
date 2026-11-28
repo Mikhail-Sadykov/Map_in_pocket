@@ -4,10 +4,40 @@ import json
 import os
 
 from PySide6.QtCore import QObject, Signal, Slot, QUrl
-from PySide6.QtWidgets import QWidget, QVBoxLayout
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
+from PySide6.QtWebEngineCore import (
+    QWebEngineSettings, QWebEngineProfile, QWebEnginePage,
+)
 from PySide6.QtWebChannel import QWebChannel
+
+from core.config import CACHE_DIR
+
+# Дисковый кэш предпросмотра. Отдельная подпапка: файлы скачивания (и кнопка
+# «Кэш») с ней не пересекаются.
+PREVIEW_CACHE_DIR = os.path.join(CACHE_DIR, "preview")
+PREVIEW_CACHE_LIMIT = 500 * 1024 * 1024
+
+_profile = None
+
+
+def _preview_profile():
+    """Общий для всех карт профиль с кэшем на диске.
+
+    Профиль по умолчанию в Qt 6 держит кэш только в памяти, и после каждого
+    запуска тайлы грузились бы заново. Сроки хранения задаёт сервер."""
+    global _profile
+    if _profile is None:
+        # Имя делает профиль постоянным; родитель — приложение, чтобы он жил
+        # дольше всех страниц.
+        _profile = QWebEngineProfile("mip_preview", QApplication.instance())
+        _profile.setPersistentStoragePath(
+            os.path.join(PREVIEW_CACHE_DIR, "storage"))
+        _profile.setCachePath(os.path.join(PREVIEW_CACHE_DIR, "http"))
+        _profile.setHttpCacheType(
+            QWebEngineProfile.HttpCacheType.DiskHttpCache)
+        _profile.setHttpCacheMaximumSize(PREVIEW_CACHE_LIMIT)
+    return _profile
 
 
 class _Bridge(QObject):
@@ -45,6 +75,8 @@ class MapView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.web = QWebEngineView()
+        # Страницу задаём до настроек и канала: они относятся к странице.
+        self.web.setPage(QWebEnginePage(_preview_profile(), self.web))
         layout.addWidget(self.web)
 
         # Разрешаем локальному HTML грузить ресурсы с CDN (Leaflet, тайлы).
@@ -83,6 +115,12 @@ class MapView(QWidget):
         self._pending = []
         self.ready.emit()
 
+    def refresh_styles(self):
+        """Пересылает конфиг стилей в JS (после добавления своего стиля).
+        До готовности карты ничего не делаем — стили уйдут в _on_ready()."""
+        if self._is_ready:
+            self._push_styles()
+
     def _push_styles(self):
         """Передаёт в JS словарь слоёв: ключ → параметры L.tileLayer.
 
@@ -106,7 +144,8 @@ class MapView(QWidget):
                 "tileSize": size,
                 "zoomOffset": -1 if size == 512 else 0,
                 "subdomains": "abc" if "{s}" in url else "",
-                "maxZoom": 17 if key == "topo" else 19,
+                # OpenTopoMap рисует только до 17-го зума (и как свой стиль тоже).
+                "maxZoom": 17 if "opentopomap.org" in url else 19,
                 "attribution": self._attribution(key),
             }
         self.web.page().runJavaScript(f"setStyles({json.dumps(styles)});")
@@ -114,6 +153,9 @@ class MapView(QWidget):
     @staticmethod
     def _attribution(key):
         """Копирайт слоя (требование лицензий провайдеров)."""
+        from core.config import CUSTOM_ATTRIBUTIONS
+        if key in CUSTOM_ATTRIBUTIONS:
+            return CUSTOM_ATTRIBUTIONS[key]
         if key.startswith("mt_"):
             return '© MapTiler © OpenStreetMap'
         if key.startswith("tf_"):

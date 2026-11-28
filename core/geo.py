@@ -204,3 +204,38 @@ def geocode_place(query, limit=8):
     resp = requests.get(url, params=params, headers=headers, timeout=15)
     resp.raise_for_status()
     return resp.json()
+
+
+def reverse_geocode(lat, lon):
+    """Название населённого пункта по координатам (Nominatim).
+    Пустая строка — рядом нет ничего с названием (например, открытое море)."""
+    url = "https://nominatim.openstreetmap.org/reverse"
+    params = {
+        "lat": lat,
+        "lon": lon,
+        "format": "json",
+        "zoom": 14,                # уровень посёлка/района, без домов
+        "addressdetails": 1,
+        "accept-language": "ru",
+    }
+    headers = {
+        "User-Agent": f"{APP_NAME}/{APP_VERSION} ({APP_CONTACT})",
+        "Accept-Language": "ru,en;q=0.9",
+    }
+    resp = requests.get(url, params=params, headers=headers, timeout=15)
+    resp.raise_for_status()
+    return settlement_name(resp.json())
+
+
+def settlement_name(data):
+    """«Населённый пункт, регион, страна» из ответа Nominatim reverse.
+    Вне населённых пунктов вместо первого — район."""
+    address = data.get("address") or {}
+    place = next((address[k] for k in ("city", "town", "village", "hamlet",
+                                        "municipality", "county")
+                  if address.get(k)), "")
+    parts = []
+    for part in (place, address.get("state"), address.get("country")):
+        if part and part not in parts:
+            parts.append(part)
+    return ", ".join(parts)

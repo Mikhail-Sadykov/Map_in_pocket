@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-set "APP_VERSION=1.0.0"
+set "APP_VERSION=1.1.0"
 set "SETUP_NAME=installer\MIP-%APP_VERSION%-setup.exe"
 
 echo ============================================

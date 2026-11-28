@@ -10,13 +10,14 @@ import sys
 # РЕАЛЬНЫЙ способ связи (email или ссылка). Поддельный браузерный UA и
 # плейсхолдерный контакт = причина бана. Впишите свой настоящий контакт ниже.
 APP_NAME    = "MIP"                  # Map in Pocket
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 APP_TITLE   = "MIP — Map in Pocket"
 
 # Контакты для обратной связи.
 FEEDBACK_EMAIL    = "sadykov.michael.albertovich@yandex.ru"
 FEEDBACK_TELEGRAM = "@radioactive_kaktus"
 APP_CONTACT = "sadykov.michael.albertovich@yandex.ru"  # идентификация в User-Agent (OSM Tile Policy)
+IDEAS_TELEGRAM = "https://t.me/Ideas_for_MIP"  # группа для идей и предложений
 
 # Репозиторий проекта.
 GITHUB_REPO     = "https://github.com/Mikhail-Sadykov/Map_in_pocket"
@@ -52,39 +53,22 @@ PROVIDERS = {
     "osm_orig": ("OSM Orig (стандартный стиль)",
                  "https://tile.openstreetmap.org/{z}/{x}/{y}.png", False),
 
-    # ─────────────────────────────────────────────────────────────────────
-    # ВРЕМЕННО ОТКЛЮЧЕНО. Механизм ключей (secrets.py, resolve_url,
-    # available_providers, TILE_SIZES) остаётся рабочим — чтобы вернуть стиль,
-    # достаточно раскомментировать его строку здесь.
-    # ─────────────────────────────────────────────────────────────────────
-    # "hot":      ("OSM France HOT (гуманитарный стиль)",
-    #              "https://tile-{s}.openstreetmap.fr/hot/{z}/{x}/{y}.png", False),
-    # "osmfr":    ("OSM France (стандартный стиль)",
-    #              "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", False),
-    # "voyager":  ("CartoDB Voyager (цветной)",
-    #              "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png", True),
-    # "positron": ("CartoDB Positron (светлый)",
-    #              "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png", True),
-    # "dark":     ("CartoDB Dark Matter (тёмный)",
-    #              "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png", True),
-    # "topo":     ("OpenTopoMap (топография)",
-    #              "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", False),
-    # "cyclosm":  ("CyclOSM (велосипедный)",
-    #              "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", False),
-    # ── MapTiler (нужен ключ; тайлы 512×512) ──
-    # "mt_streets":   ("MapTiler Streets (детальный)",
-    #                  "https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key={key}", False),
-    # "mt_outdoor":   ("MapTiler Outdoor (рельеф, тропы)",
-    #                  "https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key={key}", False),
-    # "mt_satellite": ("MapTiler Satellite (спутник)",
-    #                  "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}", False),
-    # ── Thunderforest (нужен ключ; тайлы 256×256) ──
-    # "tf_landscape": ("Thunderforest Landscape (ландшафт)",
-    #                  "https://{s}.tile.thunderforest.com/landscape/{z}/{x}/{y}.png?apikey={key}", False),
-    # "tf_outdoors":  ("Thunderforest Outdoors (туризм)",
-    #                  "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}", False),
-    # "tf_cycle":     ("Thunderforest Cycle (велосипедный)",
-    #                  "https://{s}.tile.thunderforest.com/cycle/{z}/{x}/{y}.png?apikey={key}", False),
+    "osm_de":   ("OSM Deutschland (подробный)",
+                 "https://tile.openstreetmap.de/{z}/{x}/{y}.png", False),
+    "osmfr":    ("OSM France (яркий)",
+                 "https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", False),
+    "hot":      ("OSM HOT (гуманитарный)",
+                 "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", False),
+    "cyclosm":  ("CyclOSM (велосипедный)",
+                 "https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png", False),
+    "topo":     ("OpenTopoMap (топография)",
+                 "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", False),
+    # ── Нужен ключ (бесплатный тариф); без ключа стиль скрыт ──
+    "tf_outdoors":  ("Thunderforest Outdoors (туризм)",
+                     "https://{s}.tile.thunderforest.com/outdoors/{z}/{x}/{y}.png?apikey={key}", False),
+    # MapTiler отдаёт тайлы 512×512 (см. TILE_SIZES).
+    "mt_satellite": ("MapTiler Satellite (спутник)",
+                     "https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key={key}", False),
 }
 
 SUBDOMAINS = ["a", "b", "c"]
@@ -94,7 +78,7 @@ SUBDOMAINS = ["a", "b", "c"]
 # Шаблон для новых разработчиков: core/secrets.example.py.
 #
 # Без ключей стили MapTiler и Thunderforest просто не показываются в списке
-# (см. available_providers) — остальные 8 работают без регистрации.
+# (см. available_providers) — остальные 6 работают без регистрации.
 #
 # ВНИМАНИЕ: ключ, вшитый в собранный .exe, извлекается тривиально (strings).
 # Ограничьте суточный лимит в кабинете провайдера.
@@ -104,6 +88,13 @@ except ImportError:
     # secrets.py отсутствует (свежий клон репозитория) — работаем без платных
     # стилей. Это нормальный сценарий, а не ошибка.
     DEFAULT_API_KEYS = {"maptiler": "", "thunderforest": ""}
+
+# Прокси по умолчанию — пока пользователь не сохранил свой список. Лежит в
+# secrets.py, потому что в адресе есть логин и пароль.
+try:
+    from .secrets import DEFAULT_PROXY
+except ImportError:
+    DEFAULT_PROXY = ""
 
 # Какому провайдеру какой сервис-ключ нужен.
 PROVIDER_KEY_SERVICE = {
@@ -199,6 +190,146 @@ def available_providers():
     не бывает."""
     return {k: v for k, v in PROVIDERS.items() if has_valid_key(v[1])}
 
+
+# --- Пользовательские стили ---
+# Добавляются кнопкой «+» рядом со списком стилей, хранятся в QSettings
+# (JSON-список {key, name, url}) и дописываются в конец PROVIDERS. Порядок
+# стабилен — сохранённые индексы стиля на вкладках не съезжают.
+CUSTOM_STYLES_SETTING = "styles/custom"
+CUSTOM_KEY_PREFIX = "custom_"
+
+# Копирайт пользовательских стилей: ключ → строка для подписи на карте.
+CUSTOM_ATTRIBUTIONS = {}
+
+# Готовые стили для окна добавления: (название, URL-шаблон, копирайт).
+# Stamen Toner — чёрно-белые стили из https://wiki.openstreetmap.org/wiki/OSM_on_Paper;
+# сейчас их раздаёт Stadia Maps, нужен бесплатный ключ (stadiamaps.com) —
+# {key} в шаблоне заменяется введённым ключом при добавлении.
+# Соблюдайте правила использования сервиса (без массового скачивания).
+STYLE_PRESETS = [
+    ("Stamen Toner (ч/б, для печати)",
+     "https://tiles.stadiamaps.com/tiles/stamen_toner/{z}/{x}/{y}.png?api_key={key}",
+     "© Stadia Maps © Stamen Design © OpenStreetMap"),
+    ("Stamen Toner Lite (светлый ч/б)",
+     "https://tiles.stadiamaps.com/tiles/stamen_toner_lite/{z}/{x}/{y}.png?api_key={key}",
+     "© Stadia Maps © Stamen Design © OpenStreetMap"),
+    ("Stamen Toner Lines (только линии)",
+     "https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}.png?api_key={key}",
+     "© Stadia Maps © Stamen Design © OpenStreetMap"),
+]
+
+
+def _read_custom_styles():
+    import json
+    from PySide6.QtCore import QSettings
+    raw = QSettings().value(CUSTOM_STYLES_SETTING, "", type=str)
+    try:
+        items = json.loads(raw) if raw else []
+    except ValueError:
+        return []
+    return [i for i in items if isinstance(i, dict)
+            and i.get("key") and i.get("name") and i.get("url")]
+
+
+def load_custom_providers():
+    """Подмешивает сохранённые пользовательские стили в PROVIDERS.
+
+    Вызывать после QApplication.setOrganizationName() (иначе QSettings
+    читает не тот файл) и до создания вкладок."""
+    for item in _read_custom_styles():
+        PROVIDERS[item["key"]] = (item["name"], item["url"], False)
+        if item.get("attribution"):
+            CUSTOM_ATTRIBUTIONS[item["key"]] = item["attribution"]
+
+
+def mask_tile_url(url):
+    """Адрес конкретного тайла → URL-шаблон.
+
+    Пользователь копирует из браузера (F12 → Network) адрес вида
+    .../14/5655/8547.png — последние три числа пути заменяются на {z}/{x}/{y}.
+    У ArcGIS (/MapServer/tile/) порядок обратный: {z}/{y}/{x}. Поддомен
+    a/b/c (a.tile..., tile-b...) → {s}. Готовый шаблон возвращается как есть."""
+    import re
+    if "{z}" in url:
+        return url
+    path, sep, query = url.partition("?")
+    order = ("{z}", "{y}", "{x}") if "/MapServer/tile/" in path else ("{z}", "{x}", "{y}")
+    # Три числовых сегмента подряд в конце пути; у последнего может быть
+    # расширение (.png). Суффикс @2x отбрасываем: свои стили — 256 px.
+    m = re.search(r"/(\d{1,2})/(\d+)/(\d+)(?:@\dx)?(\.\w+)?$", path)
+    if m:
+        path = (path[:m.start()] + "/" + "/".join(order) + (m.group(4) or ""))
+    elif query:
+        # Координаты в параметрах: ?x=…&y=…&z=…
+        query = re.sub(r"(?<![\w])([xyz])=\d+", r"\1={\1}", query)
+    # Поддомен-шард: https://a.host…, https://tile-b.host…
+    path = re.sub(r"^(https?://(?:[\w-]*-)?)[abc]\.", r"\1{s}.", path)
+    return path + sep + query
+
+
+def update_custom_provider(key, name, url):
+    """Меняет название и адрес пользовательского стиля (копирайт остаётся)."""
+    import json
+    from PySide6.QtCore import QSettings
+    items = _read_custom_styles()
+    for item in items:
+        if item["key"] == key:
+            item["name"], item["url"] = name, url
+    QSettings().setValue(CUSTOM_STYLES_SETTING,
+                         json.dumps(items, ensure_ascii=False))
+    PROVIDERS[key] = (name, url, False)
+
+
+def is_custom_provider(key):
+    return key.startswith(CUSTOM_KEY_PREFIX)
+
+
+def remove_custom_provider(key):
+    """Удаляет пользовательский стиль из настроек и PROVIDERS."""
+    import json
+    from PySide6.QtCore import QSettings
+    items = [i for i in _read_custom_styles() if i["key"] != key]
+    QSettings().setValue(CUSTOM_STYLES_SETTING,
+                         json.dumps(items, ensure_ascii=False))
+    PROVIDERS.pop(key, None)
+    CUSTOM_ATTRIBUTIONS.pop(key, None)
+
+
+def validate_tile_url(url, exclude_key=None):
+    """Текст ошибки для URL-шаблона тайлов или None, если шаблон годный.
+    exclude_key — редактируемый стиль: его собственный адрес не дубликат."""
+    if not url.startswith(("http://", "https://")):
+        return "Адрес должен начинаться с http:// или https://"
+    missing = [p for p in ("{z}", "{x}", "{y}") if p not in url]
+    if missing:
+        return "В адресе нет " + ", ".join(missing)
+    if "{key}" in url:
+        # {key} резолвится только для встроенных сервисов (PROVIDER_KEY_SERVICE).
+        return "Вставьте API-ключ прямо в адрес вместо {key}"
+    if any(v[1] == url for k, v in PROVIDERS.items() if k != exclude_key):
+        return "Стиль с таким адресом уже есть в списке"
+    return None
+
+
+def add_custom_provider(name, url, attribution=None):
+    """Сохраняет новый стиль и регистрирует его в PROVIDERS. Возвращает ключ."""
+    import json
+    from PySide6.QtCore import QSettings
+    items = _read_custom_styles()
+    n = 1
+    while f"{CUSTOM_KEY_PREFIX}{n}" in PROVIDERS:
+        n += 1
+    key = f"{CUSTOM_KEY_PREFIX}{n}"
+    item = {"key": key, "name": name, "url": url}
+    if attribution:
+        item["attribution"] = attribution
+        CUSTOM_ATTRIBUTIONS[key] = attribution
+    items.append(item)
+    QSettings().setValue(CUSTOM_STYLES_SETTING,
+                         json.dumps(items, ensure_ascii=False))
+    PROVIDERS[key] = (name, url, False)
+    return key
+
 # --- Зеркала провайдеров ---
 # При бане (403 или заглушка-403) download.py пробует следующий URL из этого
 # списка ДЛЯ ТОГО ЖЕ стиля — меняется только хост, рендер карты не меняется.
@@ -260,7 +391,7 @@ def mirrors_for_url(tile_url_template):
             return list(urls)
     return [tile_url_template]
 
-DELAY      = 0.7
+DELAY      = 1.2   # средняя пауза между запросами тайлов, с (см. download._throttle)
 
 # --- Пути хранения ---
 # ВАЖНО: в собранном виде (PyInstaller) приложение живёт в Program Files,

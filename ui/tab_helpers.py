@@ -74,6 +74,20 @@ def open_folder(folder):
         pass
 
 
+def ask_yes_no(parent, title, text):
+    """Вопрос с кнопками «Да»/«Нет». QMessageBox.question() подписал бы их
+    по-английски (Yes/No): переводов Qt в сборке нет."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setIcon(QMessageBox.Question)
+    box.setText(text)
+    yes_btn = box.addButton("Да", QMessageBox.YesRole)
+    box.addButton("Нет", QMessageBox.NoRole)
+    box.setDefaultButton(yes_btn)
+    box.exec()
+    return box.clickedButton() is yes_btn
+
+
 def manage_cache(parent):
     """Показывает диалог управления кэшем тайлов и чистит его по согласию."""
     from core.download import cache_stats, clear_cache, human_size
@@ -81,13 +95,8 @@ def manage_cache(parent):
     if count == 0:
         QMessageBox.information(parent, "Кэш", "Кэш пуст.")
         return
-    box = QMessageBox(parent)
-    box.setWindowTitle("Кэш тайлов")
-    box.setIcon(QMessageBox.Question)
-    box.setText(f"В кэше {count} тайлов ({human_size(size)}).\n\nУдалить весь кэш?")
-    yes_btn = box.addButton("Да", QMessageBox.YesRole)
-    box.addButton("Нет", QMessageBox.NoRole)
-    box.exec()
-    if box.clickedButton() is yes_btn:
+    if ask_yes_no(parent, "Кэш тайлов",
+                  f"В кэше {count} тайлов ({human_size(size)}).\n\n"
+                  "Удалить весь кэш?"):
         removed = clear_cache()
         QMessageBox.information(parent, "Кэш", f"Удалено {removed} тайлов.")

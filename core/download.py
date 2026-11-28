@@ -31,7 +31,7 @@ def _throttle():
     Интервал гуляет от запроса к запросу, чтобы ритм не был машинно-ровным."""
     with _throttle_lock:
         now = time.monotonic()
-        # Множитель 0.5–1.5: при DELAY=0.7 это ~0.35–1.05 с.
+        # Множитель 0.5–1.5: при DELAY=1.2 это ~0.6–1.8 с.
         factor = random.uniform(0.5, 1.5)
         min_gap = (DELAY * factor) if DELAY else random.uniform(0.05, 0.15)
         wait = _last_request_ts[0] + min_gap - now
@@ -112,11 +112,15 @@ def _is_block_tile(content, img, expected_size):
         return True
     # 3. Эвристика: заглушка — это макет (текст на однотонном фоне).
     #    Признак: очень мало уникальных цветов И один цвет (фон) занимает
-    #    больше половины площади. Однотонные тайлы карты (вода, лес) сюда
-    #    не попадают — у них градиенты antialiasing дают больше оттенков.
+    #    больше половины площади.
+    #    Тайл РОВНО одного цвета — не заглушка: на заглушке есть текст.
+    #    Такие тайлы настоящие — море/озеро у OSM, пустое поле на большом
+    #    зуме; раньше они останавливали скачивание «ошибкой HTTP 200».
     try:
         small = img.convert("RGB").resize((64, 64))
         colors = small.getcolors(maxcolors=4096)
+        if colors is not None and len(colors) == 1:
+            return False
         if colors is not None and len(colors) <= 12:
             total = sum(c for c, _ in colors)
             dominant = max(c for c, _ in colors)

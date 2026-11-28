@@ -180,6 +180,12 @@ class MainWindow(QMainWindow):
         for tab in self._style_tabs:
             tab.style_combo.currentIndexChanged.connect(
                 lambda idx, src=tab: self._route_style(idx, src))
+            tab.add_style_requested.connect(
+                lambda src=tab: self._add_custom_style(src))
+            tab.edit_style_requested.connect(
+                lambda src=tab: self._edit_custom_style(src))
+            tab.remove_style_requested.connect(
+                lambda src=tab: self._remove_custom_style(src))
 
         # Восстанавливаем настройки прошлого сеанса.
         self._load_settings()
@@ -221,6 +227,62 @@ class MainWindow(QMainWindow):
         finally:
             self._style_sync_guard = False
 
+    def _add_custom_style(self, source):
+        """Кнопка «+» у списка стилей: диалог → сохранение → во все вкладки.
+        Новый стиль сразу выбирается; синхронизация разнесёт его по вкладкам."""
+        from ui.style_dialog import AddStyleDialog
+        dlg = AddStyleDialog(self)
+        if dlg.exec() != AddStyleDialog.Accepted:
+            return
+        key = config.add_custom_provider(dlg.name(), dlg.url(),
+                                         dlg.attribution())
+        for tab in self._style_tabs:
+            tab.add_style(key)
+        source.style_combo.setCurrentIndex(source.style_combo.count() - 1)
+
+    def _edit_custom_style(self, source):
+        """Кнопка ✎: меняет название и адрес выбранного пользовательского
+        стиля на всех вкладках."""
+        idx = source.style_combo.currentIndex()
+        if not 0 <= idx < len(source._provider_keys):
+            return
+        key = source._provider_keys[idx]
+        if not config.is_custom_provider(key):
+            return
+        from ui.style_dialog import AddStyleDialog
+        dlg = AddStyleDialog(self, edit_key=key)
+        if dlg.exec() != AddStyleDialog.Accepted:
+            return
+        config.update_custom_provider(key, dlg.name(), dlg.url())
+        for tab in self._style_tabs:
+            tab.update_style(key)
+
+    def _remove_custom_style(self, source):
+        """Кнопка «−»: удаляет выбранный пользовательский стиль со всех вкладок.
+        Вместо него везде выбирается первый (встроенный) стиль."""
+        idx = source.style_combo.currentIndex()
+        if not 0 <= idx < len(source._provider_keys):
+            return
+        key = source._provider_keys[idx]
+        if not config.is_custom_provider(key):
+            return
+        name = config.PROVIDERS[key][0]
+        from ui.tab_helpers import ask_yes_no
+        if not ask_yes_no(self, "Удаление стиля",
+                          f"Удалить стиль «{name}»?\n"
+                          "Уже скачанные карты и кэш тайлов останутся."):
+            return
+        config.remove_custom_provider(key)
+        # Гвард: removeItem сам сдвигает текущий индекс и эмитит сигнал —
+        # рассылка по вкладкам на полпути удаления спутала бы индексы.
+        self._style_sync_guard = True
+        try:
+            for tab in self._style_tabs:
+                tab.remove_style(key)
+                tab.style_combo.setCurrentIndex(0)
+        finally:
+            self._style_sync_guard = False
+
     def _settings_tabs(self):
         """Вкладки, умеющие сохранять свои параметры."""
         return [self.place_tab, self.fullmap_tab, self.grid_tab,
@@ -229,7 +291,7 @@ class MainWindow(QMainWindow):
     def _load_settings(self):
         s = QSettings()
         # Прокси (используются только при бане) → в глобальный менеджер.
-        raw_proxies = s.value("proxy/list", "")
+        raw_proxies = s.value("proxy/list", config.DEFAULT_PROXY)
         proxies = [p for p in str(raw_proxies).splitlines() if p.strip()]
         if proxies:
             from core.proxy import get_manager

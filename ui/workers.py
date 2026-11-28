@@ -5,7 +5,7 @@ import threading
 
 from PySide6.QtCore import QThread, Signal
 
-from core.geo import geocode_place, estimate_grid
+from core.geo import geocode_place, reverse_geocode, estimate_grid
 from core.download import (download_fragment_tiles, TileBlockedError,
                            MissingApiKeyError)
 
@@ -26,6 +26,24 @@ class GeocodeWorker(QThread):
             self.done.emit(results or [])
         except Exception as e:
             self.failed.emit(str(e))
+
+
+class ReverseGeocodeWorker(QThread):
+    """Определяет населённый пункт по координатам в фоне."""
+
+    done = Signal(float, float, str)    # координаты запроса и название
+    failed = Signal(float, float)
+
+    def __init__(self, lat, lon):
+        super().__init__()
+        self.lat, self.lon = lat, lon
+
+    def run(self):
+        try:
+            name = reverse_geocode(self.lat, self.lon)
+            self.done.emit(self.lat, self.lon, name)
+        except Exception:
+            self.failed.emit(self.lat, self.lon)
 
 
 class DownloadWorker(QThread):

@@ -26,6 +26,7 @@ from core.geo import (zoom_for_scale, meters_per_pixel, bbox_from_center,
 from ui.map_view import MapView
 from ui.widgets import Segmented
 from ui.widgets_combo import CenteredComboBox
+from ui.style_dialog import make_style_row
 from ui.widgets_page import PagePreview
 from ui.workers import DownloadWorker
 
@@ -36,6 +37,9 @@ class PrintTab(QWidget):
 
     # Новые координаты после клика по карте этой вкладки.
     place_changed = Signal(float, float)
+    add_style_requested = Signal()      # нажата «+» у списка стилей
+    edit_style_requested = Signal()     # нажат ✎ у списка стилей
+    remove_style_requested = Signal()   # нажата «−» у списка стилей
 
     def __init__(self):
         super().__init__()
@@ -360,7 +364,10 @@ class PrintTab(QWidget):
         for v in self._providers.values():
             self.style_combo.addItem(v[0])
         self.style_combo.currentIndexChanged.connect(self._on_style_changed)
-        sg.addWidget(self.style_combo)
+        sg.addLayout(make_style_row(
+            self.style_combo, self._provider_keys,
+            self.add_style_requested.emit, self.edit_style_requested.emit,
+            self.remove_style_requested.emit))
         left.addWidget(style_card)
 
         # Карточка результата.
@@ -403,6 +410,7 @@ class PrintTab(QWidget):
         self.cache_btn.clicked.connect(self._manage_cache)
         info_row.addWidget(self.cache_btn)
         self.proxy_btn = QPushButton("Прокси")
+        self.proxy_btn.setToolTip("Если карта не скачивается, подключите прокси")
         self.proxy_btn.clicked.connect(self._manage_proxy)
         info_row.addWidget(self.proxy_btn)
         left.addLayout(info_row)
@@ -580,6 +588,31 @@ class PrintTab(QWidget):
         for e in self.margin_edits.values():
             e.setText("7")
         self._update_info()
+
+    def add_style(self, key):
+        """Новый пользовательский стиль: в конец списка, карте — новый конфиг."""
+        self._providers[key] = config.PROVIDERS[key]
+        self._provider_keys.append(key)
+        self.style_combo.addItem(config.PROVIDERS[key][0])
+        self.map.refresh_styles()
+
+    def update_style(self, key):
+        """Изменены название/адрес пользовательского стиля."""
+        idx = self._provider_keys.index(key)
+        self._providers[key] = config.PROVIDERS[key]
+        self.style_combo.setItemText(idx, config.PROVIDERS[key][0])
+        self.map.refresh_styles()
+        # Слой на карте построен по старому адресу — пересоздаём выбранный.
+        if idx == self.style_combo.currentIndex() and self.map._is_ready:
+            self.map.set_style(key)
+
+    def remove_style(self, key):
+        """Удаление пользовательского стиля из списка и превью карты."""
+        idx = self._provider_keys.index(key)
+        self._provider_keys.pop(idx)
+        self._providers.pop(key, None)
+        self.style_combo.removeItem(idx)
+        self.map.refresh_styles()
 
     def _on_style_changed(self, idx):
         if 0 <= idx < len(self._provider_keys) and self.map._is_ready:
@@ -799,11 +832,9 @@ class PrintTab(QWidget):
 
         total = cols * rows
         if total > 400:
-            r = QMessageBox.question(
-                self, "Много тайлов",
-                f"Будет скачано {total} тайлов. Продолжить?",
-                QMessageBox.Yes | QMessageBox.No)
-            if r != QMessageBox.Yes:
+            from ui.tab_helpers import ask_yes_no
+            if not ask_yes_no(self, "Много тайлов",
+                              f"Будет скачано {total} тайлов. Продолжить?"):
                 return
 
         # Временный «сырой» PNG из тайлов, потом кадрируем под px_w×px_h.

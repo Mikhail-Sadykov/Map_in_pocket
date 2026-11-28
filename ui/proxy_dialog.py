@@ -2,11 +2,37 @@
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QTableWidget, QTableWidgetItem,
-    QPushButton, QLabel, QHeaderView, QAbstractItemView,
+    QPushButton, QLabel, QHeaderView, QAbstractItemView, QStyledItemDelegate,
+    QLineEdit,
 )
 from PySide6.QtCore import Qt, QThread, Signal, QSettings
+from PySide6.QtGui import QColor
 
+from core.config import DEFAULT_PROXY
 from core.proxy import get_manager, test_proxy
+
+
+# Маска адреса: серый пример в пустой строке и в поле ввода.
+PROXY_MASK = "socks5://логин:пароль@IP:порт"
+
+
+class _MaskDelegate(QStyledItemDelegate):
+    """Показывает маску, пока в ячейке прокси ничего не введено."""
+
+    def createEditor(self, parent, option, index):
+        editor = super().createEditor(parent, option, index)
+        if isinstance(editor, QLineEdit):
+            editor.setPlaceholderText(PROXY_MASK)
+        return editor
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if not index.data():
+            painter.save()
+            painter.setPen(QColor("#9aa3b5"))
+            painter.drawText(option.rect.adjusted(6, 0, -6, 0),
+                             Qt.AlignVCenter | Qt.AlignLeft, PROXY_MASK)
+            painter.restore()
 
 
 class _TestWorker(QThread):
@@ -42,7 +68,9 @@ class ProxyDialog(QDialog):
 
         info = QLabel(
             "Прокси используются только при блокировке (403). В обычном режиме "
-            "карта качается напрямую. Формат: http://user:pass@host:port")
+            "карта качается напрямую.\n"
+            f"Пример: {PROXY_MASK}\n"
+            "Подходят также http:// и socks5h://")
         info.setWordWrap(True)
         info.setObjectName("Muted")
         root.addWidget(info)
@@ -55,6 +83,7 @@ class ProxyDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.ResizeToContents)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setItemDelegateForColumn(0, _MaskDelegate(self.table))
         root.addWidget(self.table, 1)
 
         # Кнопки управления строками.
@@ -150,7 +179,7 @@ class ProxyDialog(QDialog):
 
     def _load(self):
         s = QSettings()
-        raw = s.value("proxy/list", "")
+        raw = s.value("proxy/list", DEFAULT_PROXY)
         proxies = [p for p in str(raw).splitlines() if p.strip()]
         if not proxies:
             proxies = get_manager().get_proxies()
